@@ -1449,6 +1449,7 @@ function Admin() {
   const [stockLogMotivo, setStockLogMotivo] = useState('')
   const [stockLogShowPerdida, setStockLogShowPerdida] = useState(false)
   const [stockLogShowHistorial, setStockLogShowHistorial] = useState(false)
+  const [stockHist, setStockHist] = useState(null) // { plantId, rows, error } del historial automático de stock
   const [dupIgnorados, setDupIgnorados] = useState(() => {
     try { return JSON.parse(localStorage.getItem('dup_ignorados') || '[]') } catch (e) { return [] }
   })
@@ -4915,6 +4916,36 @@ function Admin() {
     loadData()
   }
 
+  async function abrirHistorialStock(plantId) {
+    setStockHist({ plantId, rows: null, error: null })
+    const { data, error } = await supabase.from('plant_stock_history').select('*').eq('plant_id', plantId).order('created_at', { ascending: false }).limit(100)
+    setStockHist({ plantId, rows: data || [], error: error ? error.message : null })
+  }
+
+  // Intenta explicar de dónde vino un cambio de stock, cruzándolo con compras, ventas, siembras y pedidos
+  function causaMovimiento(mov) {
+    const cerca = (a, b) => a && b && Math.abs(new Date(a) - new Date(b)) < 120000
+    const d = Number(mov.delta) || 0
+    const plantId = mov.plant_id
+    if (Number(mov.stock_antes) === 0 && d > 0 && !compras.some(c => c.plant_id === plantId && cerca(c.fecha_recibido, mov.created_at))) {
+      const rec = stockHist && stockHist.rows && stockHist.rows.length > 0 ? stockHist.rows[stockHist.rows.length - 1] : null
+      if (rec && rec.id === mov.id) return '🆕 Stock inicial de la planta'
+    }
+    const c = compras.find(x => x.plant_id === plantId && d > 0 && Number(x.quantity) === d && cerca(x.fecha_recibido, mov.created_at))
+    if (c) { const lc = lotes.find(l => l.id === c.lote_id); return `📦 Compra${lc ? ` #${lc.numero}` : ''} recibida` }
+    const dec = decrementos.find(x => x.plant_id === plantId && d < 0 && Number(x.quantity) === -d && cerca(x.created_at, mov.created_at))
+    if (dec) return `🧾 ${dec.motivo || 'Venta/decremento'}`
+    const sl = stockLog.find(x => x.plant_id === plantId && d < 0 && Number(x.cantidad) === -d && cerca(x.created_at, mov.created_at))
+    if (sl) return sl.tipo === 'sembrado' ? '🌱 Sembré hoy' : `💀 Se perdió${sl.motivo ? ` (${sl.motivo})` : ''}`
+    const pu = pups.find(x => x.plant_id === plantId && x.tipo === 'movido' && d > 0 && Number(x.cantidad) === d && cerca(x.created_at, mov.created_at))
+    if (pu) return '➡️ Hijos pasados a stock'
+    const o = orders.find(x => d < 0 && cerca(x.created_at, mov.created_at) && (x.order_items || []).some(it => it.plant_id === plantId && Number(it.quantity) === -d))
+    if (o) return '🛒 Pedido de la tienda'
+    const cdes = compras.find(x => x.plant_id === plantId && d < 0 && Number(x.quantity) === -d)
+    if (cdes) return '❓ Sin origen claro (¿se desmarcó una compra como recibida, o se cambió a mano?)'
+    return '❓ Sin origen claro (¿ajuste manual del Stock total, una venta cancelada u otra cosa?)'
+  }
+
   function ignorarRepetida(a, b) {
     const key = [String(a.id), String(b.id)].sort().join('|')
     setDupIgnorados(prev => {
@@ -8304,6 +8335,29 @@ function Admin() {
                                   🧮 Corregir stock a {cuadreDeberian}
                                 </button>
                               )}
+                              <div style={{ marginTop: 8 }}>
+                                <button type="button" className="historial-link-btn" onClick={() => (stockHist && stockHist.plantId === p.id ? setStockHist(null) : abrirHistorialStock(p.id))}>
+                                  {stockHist && stockHist.plantId === p.id ? 'Ocultar historial de stock' : '📜 Ver historial de stock'}
+                                </button>
+                                {stockHist && stockHist.plantId === p.id && (
+                                  stockHist.rows === null ? <p className="historial-empty">Cargando…</p>
+                                  : stockHist.error ? <p className="historial-empty">No se pudo leer el historial ({stockHist.error}). ¿Ya corriste el SQL plant_stock_history.sql en Supabase?</p>
+                                  : stockHist.rows.length === 0 ? <p className="historial-empty">Todavía no hay cambios registrados. Desde ahora cada cambio del stock quedará aquí.</p>
+                                  : (
+                                    <div style={{ marginTop: 6 }}>
+                                      {stockHist.rows.map(m => (
+                                        <div key={m.id} className="day-task-row" style={{ alignItems: 'flex-start' }}>
+                                          <span className="task-note" style={{ fontSize: 12 }}>
+                                            <strong>{new Date(m.created_at).toLocaleString()}</strong> · {m.stock_antes} → {m.stock_despues} ({Number(m.delta) > 0 ? '+' : ''}{m.delta})<br />
+                                            {causaMovimiento(m)}
+                                          </span>
+                                        </div>
+                                      ))}
+                                      <p style={{ fontSize: 11, color: '#888', margin: '4px 0 0' }}>Solo se registran los cambios desde que se activó el historial.</p>
+                                    </div>
+                                  )
+                                )}
+                              </div>
                               {stockLogShowHistorial && (stockLogDeEstaPlanta.length === 0 ? (
                                 <p className="historial-empty">Sin registros de siembra ni pérdidas.</p>
                               ) : (
