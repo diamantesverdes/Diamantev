@@ -1427,6 +1427,9 @@ function Admin() {
   const [stockLogMotivo, setStockLogMotivo] = useState('')
   const [stockLogShowPerdida, setStockLogShowPerdida] = useState(false)
   const [stockLogShowHistorial, setStockLogShowHistorial] = useState(false)
+  const [mergeOpen, setMergeOpen] = useState(false)
+  const [mergeSearch, setMergeSearch] = useState('')
+  const [mergeBusy, setMergeBusy] = useState(false)
   const [backupInProgress, setBackupInProgress] = useState(false)
   const [homeMenuOpen, setHomeMenuOpen] = useState(false)
   const [backupProgress, setBackupProgress] = useState('')
@@ -4889,6 +4892,64 @@ function Admin() {
     loadData()
   }
 
+  // Corrige el stock al número que sale del cuadre (compradas + hijos − salidas − sembradas − perdidas)
+  async function corregirStockAlCuadre(plant, deberian) {
+    const nuevo = Math.max(0, Math.floor(Number(deberian) || 0))
+    if (!confirm(`Cambiar el stock de "${plant.name}" de ${Number(plant.stock) || 0} a ${nuevo}?`)) return
+    const patch = { stock: nuevo }
+    if (plant.stock_disponible != null) patch.stock_disponible = Math.min(Number(plant.stock_disponible) || 0, nuevo)
+    const { error } = await supabase.from('plants').update(patch).eq('id', plant.id)
+    if (error) { alert('No se pudo corregir el stock: ' + error.message); return }
+    syncInvStock(plant.id, nuevo, patch.stock_disponible)
+    loadData()
+  }
+
+  // Une una planta repetida (dup) dentro de otra (target): mueve compras, ventas, notas, hijos, floraciones,
+  // siembras e intercambios, suma el stock y manda la repetida a la papelera.
+  async function unirPlantaRepetida(target, dup) {
+    if (mergeBusy || !target || !dup || target.id === dup.id) return
+    const mismoNombre = (c) => !c.plant_id && c.plant_name && c.plant_name.trim().toLowerCase() === String(dup.name).trim().toLowerCase()
+    const nCompras = compras.filter(c => c.plant_id === dup.id || mismoNombre(c)).length
+    const nVentas = decrementos.filter(d => d.plant_id === dup.id).length + orders.reduce((sum, o) => sum + (o.order_items || []).filter(it => it.plant_id === dup.id).length, 0)
+    const nOtros = plantNotes.filter(x => x.plant_id === dup.id).length + pups.filter(x => x.plant_id === dup.id).length + floraciones.filter(x => x.plant_id === dup.id).length + stockLog.filter(x => x.plant_id === dup.id).length
+    const stockSuma = (Number(target.stock) || 0) + (Number(dup.stock) || 0)
+    const msg = `Unir "${dup.name}" dentro de "${target.name}"?\n\n` +
+      `• Compras que pasan: ${nCompras}\n• Ventas que pasan: ${nVentas}\n• Notas, hijos, floraciones y siembras que pasan: ${nOtros}\n` +
+      `• Stock: ${Number(target.stock) || 0} + ${Number(dup.stock) || 0} = ${stockSuma}\n\n` +
+      `"${dup.name}" se manda a la papelera. Después puedes ajustar el stock con el botón del cuadre.`
+    if (!confirm(msg)) return
+    setMergeBusy(true)
+    try {
+      const paso = async (nombre, promesa) => { const { error } = await promesa; if (error) throw new Error(`${nombre}: ${error.message}`) }
+      await paso('compras', supabase.from('compras').update({ plant_id: target.id, plant_name: target.name }).eq('plant_id', dup.id))
+      await paso('compras sin vincular', supabase.from('compras').update({ plant_id: target.id, plant_name: target.name }).is('plant_id', null).eq('plant_name', dup.name))
+      await paso('ventas manuales', supabase.from('decrementos').update({ plant_id: target.id, plant_name: target.name }).eq('plant_id', dup.id))
+      await paso('pedidos de la tienda', supabase.from('order_items').update({ plant_id: target.id }).eq('plant_id', dup.id))
+      await paso('notas', supabase.from('plant_notes').update({ plant_id: target.id }).eq('plant_id', dup.id))
+      await paso('hijos', supabase.from('plant_pups').update({ plant_id: target.id }).eq('plant_id', dup.id))
+      await paso('floraciones', supabase.from('floraciones').update({ plant_id: target.id }).eq('plant_id', dup.id))
+      await paso('siembras y pérdidas', supabase.from('plant_stock_log').update({ plant_id: target.id }).eq('plant_id', dup.id))
+      await paso('intercambios', supabase.from('intercambio_items').update({ plant_id: String(target.id), plant_name: target.name }).eq('plant_id', String(dup.id)))
+      const patchT = { stock: stockSuma }
+      if (target.stock_disponible != null || dup.stock_disponible != null) {
+        patchT.stock_disponible = (Number(target.stock_disponible ?? target.stock) || 0) + (Number(dup.stock_disponible ?? dup.stock) || 0)
+      }
+      await paso('stock de la planta', supabase.from('plants').update(patchT).eq('id', target.id))
+      const patchD = { stock: 0, deleted_at: new Date().toISOString() }
+      if (dup.stock_disponible != null) patchD.stock_disponible = 0
+      await paso('papelera', supabase.from('plants').update(patchD).eq('id', dup.id))
+      syncInvStock(target.id, patchT.stock, patchT.stock_disponible)
+      setMergeOpen(false)
+      setMergeSearch('')
+      alert(`Listo: "${dup.name}" quedó unida a "${target.name}".`)
+    } catch (err) {
+      alert('Algo falló al unir las plantas: ' + (err instanceof Error ? err.message : String(err)) + '\n\nRevisa las compras y ventas de las dos plantas por si quedó algo a medias.')
+    } finally {
+      setMergeBusy(false)
+      loadData()
+    }
+  }
+
   async function deleteStockLog(entry) {
     const plant = plants.find(p => p.id === entry.plant_id)
     const devolver = plant && confirm(`¿Borrar este registro y devolver ${entry.cantidad} al stock?\n\nAceptar = borra y devuelve al stock\nCancelar = no hace nada`)
@@ -8189,8 +8250,13 @@ function Admin() {
                               </p>
                               <p style={{ fontSize: 12, margin: '8px 0 0', color: cuadreDeberian === cuadreStock ? '#2E6B47' : '#b06a00' }}>
                                 🧮 Compradas {cuadreCompradas}{cuadreHijos > 0 ? ` + hijos ${cuadreHijos}` : ''} − vendidas/salidas {cuadreSalidas} − sembradas {sembradasTotal} − perdidas {perdidasTotal} = deberían quedar {cuadreDeberian} · Stock guardado: {cuadreStock}
-                                {cuadreDeberian !== cuadreStock ? ' ⚠️ No coincide: revisa el Stock total en "Compra e inventario" o las compras y ventas de esta planta.' : ' ✓'}
+                                {cuadreDeberian !== cuadreStock ? ' ⚠️ No coincide: revisa las compras y ventas de esta planta (o si está repetida con otro nombre).' : ' ✓'}
                               </p>
+                              {cuadreDeberian !== cuadreStock && cuadreDeberian >= 0 && (
+                                <button type="button" onClick={() => corregirStockAlCuadre(p, cuadreDeberian)} style={{ marginTop: 6 }}>
+                                  🧮 Corregir stock a {cuadreDeberian}
+                                </button>
+                              )}
                               {stockLogShowHistorial && (stockLogDeEstaPlanta.length === 0 ? (
                                 <p className="historial-empty">Sin registros de siembra ni pérdidas.</p>
                               ) : (
@@ -8203,6 +8269,28 @@ function Admin() {
                                   </div>
                                 ))
                               ))}
+                              <div style={{ marginTop: 10 }}>
+                                <button type="button" className="historial-link-btn" onClick={() => setMergeOpen(v => !v)}>
+                                  {mergeOpen ? '✕ Cerrar' : '🔗 ¿Esta planta está repetida con otro nombre?'}
+                                </button>
+                                {mergeOpen && (() => {
+                                  const norm = t => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
+                                  const q = norm(mergeSearch).trim()
+                                  const coincidencias = q.length < 3 ? [] : plants.filter(x => x.id !== p.id && norm(x.name).includes(q)).slice(0, 12)
+                                  return (
+                                    <div style={{ marginTop: 6 }}>
+                                      <input type="text" placeholder="Busca la repetida (ej. statuesque)" value={mergeSearch} onChange={e => setMergeSearch(e.target.value)} style={{ width: '100%', boxSizing: 'border-box' }} />
+                                      {q.length >= 3 && coincidencias.length === 0 && <p className="historial-empty">No hay otras plantas con ese nombre.</p>}
+                                      {coincidencias.map(x => (
+                                        <div key={x.id} className="day-task-row">
+                                          <span className="task-note">{x.name}{x.codigo ? ` (${x.codigo})` : ''} · stock {x.stock || 0}</span>
+                                          <button type="button" disabled={mergeBusy} onClick={() => unirPlantaRepetida(p, x)}>Unir aquí</button>
+                                        </div>
+                                      ))}
+                                    </div>
+                                  )
+                                })()}
+                              </div>
                             </div>
 
                             <div className="plant-quick-edit" style={{ marginTop: 12 }}>
