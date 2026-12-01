@@ -170,7 +170,8 @@ body {
 }
 
 .card-body { padding: 10px; display: flex; flex-direction: column; flex: 1; }
-.card-body h3 { margin: 0 0 4px; font-size: 0.95rem; color: var(--dark); min-height: 2.5em; }
+.card-body h3 { margin: 0 0 6px; font-size: 0.95rem; line-height: 1.25; color: var(--dark); min-height: 3.75em; }
+@media (max-width: 480px) { .card-body h3 { min-height: 5em; } }
 .price { font-weight: bold; color: var(--sage); margin: 2px 0; }
 .stock { font-size: 0.75rem; color: #4a7a4f; margin: 2px 0 8px; }
 .stock.out { color: #b03434; }
