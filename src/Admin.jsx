@@ -2531,6 +2531,7 @@ function Admin() {
     if (Object.keys(updates).length === 0) return
     const { error } = await supabase.from('compras').update(updates).eq('id', compra.id)
     if (error) { alert(`Error al guardar "${draft.plant_name || compra.plant_name}": ${error.message}`); return }
+    if (draft.quantity !== undefined) await ajustarStockPorCantidadCompra(compra, quantity)
     // Si cambió el nombre de una línea enlazada a una planta, se renombra también la planta
     const newName = (draft.plant_name ?? '').trim()
     if (compra.plant_id && newName && newName !== compraNombre(compra)) await syncPlantName(compra.plant_id, newName)
@@ -2590,6 +2591,7 @@ function Admin() {
     }
     const { error } = await supabase.from('compras').update(updates).eq('id', compra.id)
     if (error) { alert('Error al guardar el cambio: ' + error.message); return }
+    if (field === 'quantity') await ajustarStockPorCantidadCompra(compra, updates.quantity)
     if (field === 'plant_name') {
       const newName = (rawValue ?? '').trim()
       if (compra.plant_id && newName && newName !== compraNombre(compra)) await syncPlantName(compra.plant_id, newName)
@@ -4027,6 +4029,8 @@ function Admin() {
       }
     }
 
+    const stockCambiado = !!plantInvBase && String(parseInt(plantInvBase.stock, 10) || 0) !== String(stock)
+    const motivoStock = stockCambiado ? prompt(`Cambiaste el stock total de ${parseInt(plantInvBase.stock, 10) || 0} a ${stock}.\n¿Motivo? (opcional, ej. vinieron 51 en vez de 50)`) : null
     setSavingPlantInv(true)
     const errores = []
 
@@ -4034,7 +4038,10 @@ function Admin() {
     const plantUpdates = { category_id: d.categoryId || null, stock, stock_disponible: stockDisponible, label_printed_count: printed, label_placed_count: placed, label_name_printed_count: namePrinted, label_name_placed_count: namePlaced }
     const { error: pErr } = await supabase.from('plants').update(plantUpdates).eq('id', plantId)
     if (pErr) errores.push('inventario: ' + pErr.message)
-    else setPlants(prev => prev.map(pl => (pl.id === plantId ? { ...pl, ...plantUpdates } : pl)))
+    else {
+      setPlants(prev => prev.map(pl => (pl.id === plantId ? { ...pl, ...plantUpdates } : pl)))
+      if (stockCambiado) await anotarUltimoMovimiento(plantId, (motivoStock && motivoStock.trim()) || 'Cambio manual del stock total')
+    }
 
     // 2) Compra: N.°, fecha y proveedor
     if (compra) {
@@ -4909,11 +4916,50 @@ function Admin() {
     if (error) { alert('Error al guardar el registro: ' + error.message); return }
     const { error: eStock } = await supabase.from('plants').update(patchStock).eq('id', plant.id)
     if (eStock) { alert('Se guardó el registro pero no se pudo descontar el stock: ' + eStock.message) }
-    else syncInvStock(plant.id, nuevoStock, patchStock.stock_disponible)
+    else {
+      syncInvStock(plant.id, nuevoStock, patchStock.stock_disponible)
+      await anotarUltimoMovimiento(plant.id, tipo === 'sembrado' ? 'Sembré hoy' : `Se perdió: ${String(motivo).trim()}`)
+    }
     setStockLogCantidad('')
     setStockLogMotivo('')
     setStockLogShowPerdida(false)
     loadData()
+  }
+
+  // Escribe el motivo en el último cambio de stock de la planta (el que acaba de registrar la base de datos)
+  async function anotarUltimoMovimiento(plantId, texto) {
+    if (!texto) return
+    try {
+      const { data } = await supabase.from('plant_stock_history').select('id, created_at, motivo').eq('plant_id', plantId).order('created_at', { ascending: false }).limit(1)
+      const r = data && data[0]
+      if (r && !r.motivo && Math.abs(Date.now() - new Date(r.created_at).getTime()) < 300000) {
+        await supabase.from('plant_stock_history').update({ motivo: texto }).eq('id', r.id)
+      }
+    } catch (e) { /* si el historial aún no existe, no pasa nada */ }
+  }
+
+  async function editarMotivoMovimiento(m) {
+    const t = prompt('Motivo de este cambio de stock (ej. vinieron 51 en vez de 50):', m.motivo || '')
+    if (t === null) return
+    const { error } = await supabase.from('plant_stock_history').update({ motivo: t.trim() || null }).eq('id', m.id)
+    if (error) { alert('No se pudo guardar el motivo: ' + error.message + '\n\n¿Ya corriste plant_stock_history_motivo.sql en Supabase?'); return }
+    abrirHistorialStock(m.plant_id)
+  }
+
+  // Si cambias la cantidad de una compra YA recibida, el stock de la planta sube o baja la diferencia (y queda el motivo)
+  async function ajustarStockPorCantidadCompra(compra, cantidadNueva) {
+    if (!compra || !compra.plant_id || !recibidoDe(compra)) return
+    const diff = (Number(cantidadNueva) || 0) - (Number(compra.quantity) || 0)
+    if (!diff) return
+    const plant = plants.find(p => p.id === compra.plant_id)
+    if (!plant) return
+    const nuevo = Math.max(0, (Number(plant.stock) || 0) + diff)
+    const upd = { stock: nuevo }
+    if (diff < 0 && plant.stock_disponible != null) upd.stock_disponible = Math.min(Number(plant.stock_disponible) || 0, nuevo)
+    const { error } = await supabase.from('plants').update(upd).eq('id', plant.id)
+    if (error) { alert('Se guardó la cantidad de la compra, pero no se pudo ajustar el stock: ' + error.message); return }
+    const motivo = prompt(`Cambiaste la compra de "${plant.name}" de ${compra.quantity} a ${cantidadNueva} unidades, y el stock ${diff > 0 ? 'sube' : 'baja'} ${Math.abs(diff)}.\n¿Motivo? (opcional, ej. vinieron 51 en vez de 50)`)
+    await anotarUltimoMovimiento(plant.id, (motivo && motivo.trim()) || `Cantidad de la compra cambiada de ${compra.quantity} a ${cantidadNueva}`)
   }
 
   async function abrirHistorialStock(plantId) {
@@ -4964,6 +5010,7 @@ function Admin() {
     const { error } = await supabase.from('plants').update(patch).eq('id', plant.id)
     if (error) { alert('No se pudo corregir el stock: ' + error.message); return }
     syncInvStock(plant.id, nuevo, patch.stock_disponible)
+    await anotarUltimoMovimiento(plant.id, 'Corrección al cuadre (compradas − salidas − sembradas − perdidas)')
     loadData()
   }
 
@@ -5001,6 +5048,8 @@ function Admin() {
       const patchD = { stock: 0, deleted_at: new Date().toISOString() }
       if (dup.stock_disponible != null) patchD.stock_disponible = 0
       await paso('papelera', supabase.from('plants').update(patchD).eq('id', dup.id))
+      await anotarUltimoMovimiento(target.id, `Unión con «${dup.name}»: se sumó su stock`)
+      await anotarUltimoMovimiento(dup.id, `Unida a «${target.name}»`)
       syncInvStock(target.id, patchT.stock, patchT.stock_disponible)
       alert(`Listo: "${dup.name}" quedó unida a "${target.name}".`)
     } catch (err) {
@@ -8347,10 +8396,11 @@ function Admin() {
                                     <div style={{ marginTop: 6 }}>
                                       {stockHist.rows.map(m => (
                                         <div key={m.id} className="day-task-row" style={{ alignItems: 'flex-start' }}>
-                                          <span className="task-note" style={{ fontSize: 12 }}>
+                                          <span className="task-note" style={{ fontSize: 12, flex: 1 }}>
                                             <strong>{new Date(m.created_at).toLocaleString()}</strong> · {m.stock_antes} → {m.stock_despues} ({Number(m.delta) > 0 ? '+' : ''}{m.delta})<br />
-                                            {causaMovimiento(m)}
+                                            {m.motivo ? `📝 ${m.motivo}` : causaMovimiento(m)}
                                           </span>
+                                          <button type="button" className="historial-link-btn" onClick={() => editarMotivoMovimiento(m)}>✏️ Motivo</button>
                                         </div>
                                       ))}
                                       <p style={{ fontSize: 11, color: '#888', margin: '4px 0 0' }}>Solo se registran los cambios desde que se activó el historial.</p>
