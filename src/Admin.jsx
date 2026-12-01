@@ -437,11 +437,11 @@ function normalizarNombrePlanta(s) {
 function buscarPlantaParecida(nombre, plantas) {
   const lista = plantas || []
   const n = normalizarNombrePlanta(nombre)
-  if (!n) return { exacta: null, parecidas: [] }
+  if (!n) return { exacta: null, parecidas: [], fuerte: null }
   const exacta = lista.find(p => normalizarNombrePlanta(p.name) === n) || null
-  if (exacta) return { exacta, parecidas: [] }
+  if (exacta) return { exacta, parecidas: [], fuerte: null }
   const tokens = new Set(n.split(' ').filter(t => t.length > 1 || /\d/.test(t)))
-  const parecidas = lista
+  const puntuadas = lista
     .map(p => {
       const pn = normalizarNombrePlanta(p.name)
       const pt = new Set(pn.split(' ').filter(t => t.length > 1 || /\d/.test(t)))
@@ -452,9 +452,31 @@ function buscarPlantaParecida(nombre, plantas) {
     })
     .filter(x => x.score >= 0.6)
     .sort((a, b) => b.score - a.score)
-    .slice(0, 3)
-    .map(x => x.p)
-  return { exacta: null, parecidas }
+  const parecidas = puntuadas.slice(0, 3).map(x => x.p)
+  // "fuerte": una sola planta con parecido de 80% o más (ej. "Lillum The Statuesque..." vs "The Statuesque...")
+  const fuerte = (puntuadas[0] && puntuadas[0].score >= 0.8 && !(puntuadas[1] && puntuadas[1].score >= 0.8)) ? puntuadas[0].p : null
+  return { exacta: null, parecidas, fuerte }
+}
+
+// Plantas del catálogo que probablemente son la misma que "planta" (nombres casi iguales, 80% o más)
+function plantasPosiblementeRepetidas(planta, plantas) {
+  const n = normalizarNombrePlanta(planta.name)
+  if (!n) return []
+  const tokens = new Set(n.split(' ').filter(t => t.length > 1 || /\d/.test(t)))
+  return (plantas || [])
+    .filter(x => x.id !== planta.id && !x.deleted_at)
+    .map(x => {
+      const pn = normalizarNombrePlanta(x.name)
+      const pt = new Set(pn.split(' ').filter(t => t.length > 1 || /\d/.test(t)))
+      const comunes = [...tokens].filter(t => pt.has(t)).length
+      let score = comunes / Math.max(tokens.size, pt.size, 1)
+      if (pn.length >= 5 && n.length >= 5 && (pn.includes(n) || n.includes(pn))) score = Math.max(score, 0.8)
+      return { x, score }
+    })
+    .filter(r => r.score >= 0.8)
+    .sort((a, b) => b.score - a.score)
+    .slice(0, 2)
+    .map(r => r.x)
 }
 
 // Estados con color (ventas y compras) y formato de dinero
@@ -1219,7 +1241,7 @@ function Admin() {
             nombre,
             cantidad: it.cantidad != null ? String(it.cantidad) : '1',
             precio_unitario: it.precio_unitario != null ? String(it.precio_unitario) : '0',
-            plant_id: m.exacta ? m.exacta.id : '', // '' = planta nueva; con id = se vincula a la que ya tienes
+            plant_id: m.exacta ? m.exacta.id : (m.fuerte ? m.fuerte.id : ''), // '' = planta nueva; con id = se vincula a la que ya tienes (también si el nombre es casi igual)
             manual: false,                          // true cuando tú eliges a mano (ya no se recalcula)
           }
         }),
@@ -1248,7 +1270,7 @@ function Admin() {
       if (field === 'plant_id') next.manual = true
       if (field === 'nombre' && !next.manual) {
         const m = buscarPlantaParecida(value, plants)
-        next.plant_id = m.exacta ? m.exacta.id : ''
+        next.plant_id = m.exacta ? m.exacta.id : (m.fuerte ? m.fuerte.id : '')
       }
       items[index] = next
       return { ...prev, items }
@@ -1286,7 +1308,7 @@ function Admin() {
       const key = normalizarNombrePlanta(nombre)
 
       let planta = item.plant_id ? plants.find(p => p.id === item.plant_id) : null
-      if (!planta && !item.manual) planta = buscarPlantaParecida(nombre, plants).exacta
+      if (!planta && !item.manual) { const mm = buscarPlantaParecida(nombre, plants); planta = mm.exacta || mm.fuerte || null }
       let reutilizada = false
       if (!planta) { planta = creadasEnFactura.get(key) || null; reutilizada = !!planta }
       let creada = false
@@ -1427,8 +1449,9 @@ function Admin() {
   const [stockLogMotivo, setStockLogMotivo] = useState('')
   const [stockLogShowPerdida, setStockLogShowPerdida] = useState(false)
   const [stockLogShowHistorial, setStockLogShowHistorial] = useState(false)
-  const [mergeOpen, setMergeOpen] = useState(false)
-  const [mergeSearch, setMergeSearch] = useState('')
+  const [dupIgnorados, setDupIgnorados] = useState(() => {
+    try { return JSON.parse(localStorage.getItem('dup_ignorados') || '[]') } catch (e) { return [] }
+  })
   const [mergeBusy, setMergeBusy] = useState(false)
   const [backupInProgress, setBackupInProgress] = useState(false)
   const [homeMenuOpen, setHomeMenuOpen] = useState(false)
@@ -4892,6 +4915,15 @@ function Admin() {
     loadData()
   }
 
+  function ignorarRepetida(a, b) {
+    const key = [String(a.id), String(b.id)].sort().join('|')
+    setDupIgnorados(prev => {
+      const next = prev.includes(key) ? prev : [...prev, key]
+      try { localStorage.setItem('dup_ignorados', JSON.stringify(next)) } catch (e) { /* sin almacenamiento */ }
+      return next
+    })
+  }
+
   // Corrige el stock al número que sale del cuadre (compradas + hijos − salidas − sembradas − perdidas)
   async function corregirStockAlCuadre(plant, deberian) {
     const nuevo = Math.max(0, Math.floor(Number(deberian) || 0))
@@ -4939,8 +4971,6 @@ function Admin() {
       if (dup.stock_disponible != null) patchD.stock_disponible = 0
       await paso('papelera', supabase.from('plants').update(patchD).eq('id', dup.id))
       syncInvStock(target.id, patchT.stock, patchT.stock_disponible)
-      setMergeOpen(false)
-      setMergeSearch('')
       alert(`Listo: "${dup.name}" quedó unida a "${target.name}".`)
     } catch (err) {
       alert('Algo falló al unir las plantas: ' + (err instanceof Error ? err.message : String(err)) + '\n\nRevisa las compras y ventas de las dos plantas por si quedó algo a medias.')
@@ -8033,6 +8063,7 @@ function Admin() {
                 const floracionesDeEstaPlanta = floraciones.filter(f => f.plant_id === p.id)
                 const pupsDeEstaPlanta = pups.filter(x => x.plant_id === p.id).sort((a, b) => new Date(b.fecha) - new Date(a.fecha))
                 const hijosDisponibles = hijosEnDesarrollo(p.id)
+                const posiblesRepetidas = plantasPosiblementeRepetidas(p, plants).filter(x => !dupIgnorados.includes([String(p.id), String(x.id)].sort().join('|')))
                 const stockLogDeEstaPlanta = stockLog.filter(x => x.plant_id === p.id).sort((a, b) => new Date(b.created_at) - new Date(a.created_at))
                 const sembradasTotal = stockLogDeEstaPlanta.filter(x => x.tipo === 'sembrado').reduce((sum, x) => sum + (Number(x.cantidad) || 0), 0)
                 const perdidasTotal = stockLogDeEstaPlanta.filter(x => x.tipo === 'perdido').reduce((sum, x) => sum + (Number(x.cantidad) || 0), 0)
@@ -8207,6 +8238,22 @@ function Admin() {
                               </div>
                             </div>
 
+                            {posiblesRepetidas.map(x => {
+                              const nC = compras.filter(c => c.plant_id === x.id).length
+                              const nV = decrementos.filter(d => d.plant_id === x.id).length + orders.reduce((sum, o) => sum + (o.order_items || []).filter(it => it.plant_id === x.id).length, 0)
+                              return (
+                                <div key={x.id} className="plant-quick-edit" style={{ marginTop: 12, background: '#FFF3D6', border: '1px solid #E6C77A' }}>
+                                  <p style={{ margin: '0 0 6px', fontSize: 13, color: '#7a5200' }}>
+                                    ⚠️ <strong>Parece la misma planta:</strong> «{x.name}»{x.codigo ? ` (${x.codigo})` : ''} · stock {x.stock || 0} · {nC} compra{nC === 1 ? '' : 's'} · {nV} venta{nV === 1 ? '' : 's'}. Si son la misma, únelas para que las compras, ventas y el stock cuadren aquí.
+                                  </p>
+                                  <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                                    <button type="button" disabled={mergeBusy} onClick={() => unirPlantaRepetida(p, x)}>🔗 Unir en esta planta</button>
+                                    <button type="button" onClick={() => ignorarRepetida(p, x)}>No es la misma</button>
+                                  </div>
+                                </div>
+                              )
+                            })}
+
                             <div className="plant-quick-edit" style={{ marginTop: 12 }}>
                               <h4 style={{ margin: '0 0 8px', fontSize: '0.9rem', color: 'var(--sage-dark)' }}>
                                 🌱 Hijos <span style={{ fontWeight: 400, color: '#7a7060' }}>· {hijosDisponibles} en desarrollo · stock {p.stock || 0}</span>
@@ -8269,28 +8316,6 @@ function Admin() {
                                   </div>
                                 ))
                               ))}
-                              <div style={{ marginTop: 10 }}>
-                                <button type="button" className="historial-link-btn" onClick={() => setMergeOpen(v => !v)}>
-                                  {mergeOpen ? '✕ Cerrar' : '🔗 ¿Esta planta está repetida con otro nombre?'}
-                                </button>
-                                {mergeOpen && (() => {
-                                  const norm = t => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
-                                  const q = norm(mergeSearch).trim()
-                                  const coincidencias = q.length < 3 ? [] : plants.filter(x => x.id !== p.id && norm(x.name).includes(q)).slice(0, 12)
-                                  return (
-                                    <div style={{ marginTop: 6 }}>
-                                      <input type="text" placeholder="Busca la repetida (ej. statuesque)" value={mergeSearch} onChange={e => setMergeSearch(e.target.value)} style={{ width: '100%', boxSizing: 'border-box' }} />
-                                      {q.length >= 3 && coincidencias.length === 0 && <p className="historial-empty">No hay otras plantas con ese nombre.</p>}
-                                      {coincidencias.map(x => (
-                                        <div key={x.id} className="day-task-row">
-                                          <span className="task-note">{x.name}{x.codigo ? ` (${x.codigo})` : ''} · stock {x.stock || 0}</span>
-                                          <button type="button" disabled={mergeBusy} onClick={() => unirPlantaRepetida(p, x)}>Unir aquí</button>
-                                        </div>
-                                      ))}
-                                    </div>
-                                  )
-                                })()}
-                              </div>
                             </div>
 
                             <div className="plant-quick-edit" style={{ marginTop: 12 }}>
@@ -11295,7 +11320,7 @@ function Admin() {
                                       <button type="button" className="danger" onClick={() => removeFacturaItem(idx)}>🗑️</button>
                                     </div>
                                     <div style={{ marginTop: 4, fontSize: '0.78rem', fontWeight: 600, color: enlazada ? '#2F5C3A' : '#7a6a2a' }}>
-                                      {enlazada ? `🔗 Se vincula a tu planta existente: ${enlazada.name}` : '🆕 Se creará como planta nueva'}
+                                      {enlazada ? `🔗 Se vincula a tu planta existente: ${enlazada.name}${normalizarNombrePlanta(enlazada.name) !== normalizarNombrePlanta(item.nombre) ? ' (el nombre es parecido, no igual: verifica)' : ''}` : '🆕 Se creará como planta nueva'}
                                     </div>
                                     {sugeridas.length > 0 && (
                                       <div style={{ marginTop: 4, display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center', fontSize: '0.78rem' }}>
