@@ -1421,6 +1421,12 @@ function Admin() {
   const [newPupCantidad, setNewPupCantidad] = useState('')
   const [showMoverPupsForm, setShowMoverPupsForm] = useState(false)
   const [moverPupsCantidad, setMoverPupsCantidad] = useState('')
+  // Registro de siembras y pérdidas por planta (descuentan del stock)
+  const [stockLog, setStockLog] = useState([])
+  const [stockLogCantidad, setStockLogCantidad] = useState('')
+  const [stockLogMotivo, setStockLogMotivo] = useState('')
+  const [stockLogShowPerdida, setStockLogShowPerdida] = useState(false)
+  const [stockLogShowHistorial, setStockLogShowHistorial] = useState(false)
   const [backupInProgress, setBackupInProgress] = useState(false)
   const [homeMenuOpen, setHomeMenuOpen] = useState(false)
   const [backupProgress, setBackupProgress] = useState('')
@@ -1802,6 +1808,8 @@ function Admin() {
     setPlantNotes(pnts || [])
     setFloraciones(flrs || [])
     setPups(pps || [])
+    const { data: slg } = await supabase.from('plant_stock_log').select('*').order('created_at', { ascending: false })
+    setStockLog(slg || [])
     const { data: sbs } = await supabase.from('seed_batches').select('*').order('fecha', { ascending: false })
     const { data: sbevs } = await supabase.from('seed_batch_events').select('*').order('fecha', { ascending: false })
     const { data: catNotes } = await supabase.from('category_notes').select('*').order('updated_at', { ascending: false })
@@ -2280,7 +2288,7 @@ function Admin() {
   // ¿La planta tiene algo propio que se perdería si la borramos? (otras compras, ventas, notas, crías,
   // floraciones, intercambios, fotos extra, video o descripción). Ante cualquier duda: se conserva.
   async function plantaTieneHistorial(plantId) {
-    const tablas = ['compras', 'decrementos', 'plant_notes', 'plant_pups', 'floraciones', 'intercambio_items']
+    const tablas = ['compras', 'decrementos', 'plant_notes', 'plant_pups', 'plant_stock_log', 'floraciones', 'intercambio_items']
     for (const t of tablas) {
       const { count, error } = await supabase.from(t).select('*', { count: 'exact', head: true }).eq('plant_id', plantId)
       if (error || (count ?? 0) > 0) return true
@@ -4849,6 +4857,35 @@ function Admin() {
     loadData()
   }
 
+  // ---------- Sembré hoy / Se perdió: descuentan del stock y quedan en un historial ----------
+  async function addStockLog(plant, tipo, cantidad, motivo) {
+    const cant = Math.floor(Number(cantidad))
+    const stockActual = Number(plant.stock) || 0
+    if (!cant || cant <= 0) { alert('Ingresa una cantidad válida'); return }
+    if (cant > stockActual) { alert(`Solo tienes ${stockActual} en stock`); return }
+    if (tipo === 'perdido' && !String(motivo || '').trim()) { alert('Escribe por qué se perdió (ej. se pudrió, helada, plaga)'); return }
+    const nuevoStock = stockActual - cant
+    const patchStock = { stock: nuevoStock }
+    if (plant.stock_disponible != null) patchStock.stock_disponible = Math.min(Number(plant.stock_disponible) || 0, nuevoStock)
+    const { error } = await supabase.from('plant_stock_log').insert({ plant_id: plant.id, fecha: localDateISO(), tipo, cantidad: cant, motivo: tipo === 'perdido' ? String(motivo).trim() : null })
+    if (error) { alert('Error al guardar el registro: ' + error.message); return }
+    const { error: eStock } = await supabase.from('plants').update(patchStock).eq('id', plant.id)
+    if (eStock) { alert('Se guardó el registro pero no se pudo descontar el stock: ' + eStock.message) }
+    setStockLogCantidad('')
+    setStockLogMotivo('')
+    setStockLogShowPerdida(false)
+    loadData()
+  }
+
+  async function deleteStockLog(entry) {
+    const plant = plants.find(p => p.id === entry.plant_id)
+    const devolver = plant && confirm(`¿Borrar este registro y devolver ${entry.cantidad} al stock?\n\nAceptar = borra y devuelve al stock\nCancelar = no hace nada`)
+    if (!devolver) return
+    await supabase.from('plant_stock_log').delete().eq('id', entry.id)
+    await supabase.from('plants').update({ stock: (Number(plant.stock) || 0) + Number(entry.cantidad) }).eq('id', plant.id)
+    loadData()
+  }
+
   async function deletePup(id) {
     if (!confirm('¿Borrar este registro?')) return
     await supabase.from('plant_pups').delete().eq('id', id)
@@ -5315,6 +5352,7 @@ function Admin() {
         plant_notes: plantNotes,
         floraciones,
         plant_pups: pups,
+        plant_stock_log: stockLog,
         seed_batches: seedBatches,
         seed_batch_events: seedBatchEvents,
       }
@@ -7920,6 +7958,9 @@ function Admin() {
                 const floracionesDeEstaPlanta = floraciones.filter(f => f.plant_id === p.id)
                 const pupsDeEstaPlanta = pups.filter(x => x.plant_id === p.id).sort((a, b) => new Date(b.fecha) - new Date(a.fecha))
                 const hijosDisponibles = hijosEnDesarrollo(p.id)
+                const stockLogDeEstaPlanta = stockLog.filter(x => x.plant_id === p.id).sort((a, b) => new Date(b.created_at) - new Date(a.created_at))
+                const sembradasTotal = stockLogDeEstaPlanta.filter(x => x.tipo === 'sembrado').reduce((sum, x) => sum + (Number(x.cantidad) || 0), 0)
+                const perdidasTotal = stockLogDeEstaPlanta.filter(x => x.tipo === 'perdido').reduce((sum, x) => sum + (Number(x.cantidad) || 0), 0)
                 // Panel "Compra e inventario" (datos leídos de la BD al abrir el modal)
                 const inv = plantInv && plantInv.plantId === p.id ? plantInv : null
                 const invDraft = plantInvDraft && plantInvDraft.plantId === p.id ? plantInvDraft : null
@@ -8095,6 +8136,41 @@ function Admin() {
                                   Ver historial ({pupsDeEstaPlanta.length})
                                 </button>
                               </p>
+                            </div>
+
+                            <div className="plant-quick-edit" style={{ marginTop: 12 }}>
+                              <h4 style={{ margin: '0 0 8px', fontSize: '0.9rem', color: 'var(--sage-dark)' }}>
+                                🌿 Siembra y pérdidas <span style={{ fontWeight: 400, color: '#7a7060' }}>· sembradas {sembradasTotal} · perdidas {perdidasTotal} · stock {p.stock || 0}</span>
+                              </h4>
+                              <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+                                <input type="number" min="1" inputMode="numeric" placeholder="Cantidad" value={stockLogCantidad} onChange={e => setStockLogCantidad(e.target.value)} style={{ width: 90 }} />
+                                <button type="button" onClick={() => addStockLog(p, 'sembrado', stockLogCantidad)}>🌱 Sembré hoy</button>
+                                <button type="button" onClick={() => setStockLogShowPerdida(v => !v)}>{stockLogShowPerdida ? '✕ Cancelar' : '💀 Se perdió'}</button>
+                              </div>
+                              {stockLogShowPerdida && (
+                                <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', marginTop: 8 }}>
+                                  <input type="text" placeholder="¿Por qué? (ej. se pudrió)" value={stockLogMotivo} onChange={e => setStockLogMotivo(e.target.value)} style={{ flex: 1, minWidth: 150 }} />
+                                  <button type="button" onClick={() => addStockLog(p, 'perdido', stockLogCantidad, stockLogMotivo)}>Confirmar pérdida</button>
+                                </div>
+                              )}
+                              <p style={{ fontSize: 11, color: '#888', margin: '6px 0 0' }}>
+                                Escribe la cantidad y toca el botón: se descuenta del stock total.{' '}
+                                <button type="button" className="historial-link-btn" onClick={() => setStockLogShowHistorial(v => !v)}>
+                                  {stockLogShowHistorial ? 'Ocultar historial' : `Ver historial (${stockLogDeEstaPlanta.length})`}
+                                </button>
+                              </p>
+                              {stockLogShowHistorial && (stockLogDeEstaPlanta.length === 0 ? (
+                                <p className="historial-empty">Sin registros de siembra ni pérdidas.</p>
+                              ) : (
+                                stockLogDeEstaPlanta.map(x => (
+                                  <div key={x.id} className="day-task-row">
+                                    <span className="task-note">
+                                      {x.tipo === 'sembrado' ? '🌱' : '💀'} {new Date(x.fecha + 'T00:00:00').toLocaleDateString()} · {x.tipo === 'sembrado' ? `Sembró ${x.cantidad}` : `Se perdieron ${x.cantidad}${x.motivo ? ` (${x.motivo})` : ''}`}
+                                    </span>
+                                    <button type="button" className="task-delete-btn" onClick={() => deleteStockLog(x)}>✕</button>
+                                  </div>
+                                ))
+                              ))}
                             </div>
 
                             <div className="plant-quick-edit" style={{ marginTop: 12 }}>
