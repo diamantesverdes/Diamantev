@@ -4852,12 +4852,23 @@ function Admin() {
     const patchStock = { stock: (Number(plant.stock) || 0) + cant }
     if (plant.stock_disponible != null) patchStock.stock_disponible = (Number(plant.stock_disponible) || 0) + cant
     await supabase.from('plants').update(patchStock).eq('id', plant.id)
+    syncInvStock(plant.id, patchStock.stock, patchStock.stock_disponible)
     setShowMoverPupsForm(false)
     setMoverPupsCantidad('')
     loadData()
   }
 
   // ---------- Sembré hoy / Se perdió: descuentan del stock y quedan en un historial ----------
+  // Refresca el borrador del panel "Compra e inventario" para que no quede mostrando el stock viejo
+  // (si no, al tocar Guardar ahí se volvería a escribir el número anterior).
+  function syncInvStock(plantId, stock, stockDisponible) {
+    const fix = d => (d && d.plantId === plantId)
+      ? { ...d, stock: String(stock), ...(stockDisponible != null ? { stockDisponible: String(stockDisponible) } : {}) }
+      : d
+    setPlantInvDraft(fix)
+    setPlantInvBase(fix)
+  }
+
   async function addStockLog(plant, tipo, cantidad, motivo) {
     const cant = Math.floor(Number(cantidad))
     const stockActual = Number(plant.stock) || 0
@@ -4871,6 +4882,7 @@ function Admin() {
     if (error) { alert('Error al guardar el registro: ' + error.message); return }
     const { error: eStock } = await supabase.from('plants').update(patchStock).eq('id', plant.id)
     if (eStock) { alert('Se guardó el registro pero no se pudo descontar el stock: ' + eStock.message) }
+    else syncInvStock(plant.id, nuevoStock, patchStock.stock_disponible)
     setStockLogCantidad('')
     setStockLogMotivo('')
     setStockLogShowPerdida(false)
@@ -4882,7 +4894,9 @@ function Admin() {
     const devolver = plant && confirm(`¿Borrar este registro y devolver ${entry.cantidad} al stock?\n\nAceptar = borra y devuelve al stock\nCancelar = no hace nada`)
     if (!devolver) return
     await supabase.from('plant_stock_log').delete().eq('id', entry.id)
-    await supabase.from('plants').update({ stock: (Number(plant.stock) || 0) + Number(entry.cantidad) }).eq('id', plant.id)
+    const stockNuevo = (Number(plant.stock) || 0) + Number(entry.cantidad)
+    await supabase.from('plants').update({ stock: stockNuevo }).eq('id', plant.id)
+    syncInvStock(plant.id, stockNuevo, null)
     loadData()
   }
 
@@ -7961,6 +7975,20 @@ function Admin() {
                 const stockLogDeEstaPlanta = stockLog.filter(x => x.plant_id === p.id).sort((a, b) => new Date(b.created_at) - new Date(a.created_at))
                 const sembradasTotal = stockLogDeEstaPlanta.filter(x => x.tipo === 'sembrado').reduce((sum, x) => sum + (Number(x.cantidad) || 0), 0)
                 const perdidasTotal = stockLogDeEstaPlanta.filter(x => x.tipo === 'perdido').reduce((sum, x) => sum + (Number(x.cantidad) || 0), 0)
+                // Cuadre del stock: lo comprado (más hijos pasados a stock) menos todo lo que salió
+                const cuadreCompradas = compras
+                  .filter(c => c.plant_id === p.id || (!c.plant_id && c.plant_name && c.plant_name.trim().toLowerCase() === p.name.trim().toLowerCase()))
+                  .reduce((sum, c) => sum + (Number(c.quantity) || 0), 0)
+                const cuadreHijos = pups.filter(x => x.plant_id === p.id && x.tipo === 'movido').reduce((sum, x) => sum + (Number(x.cantidad) || 0), 0)
+                const cuadreVentasWeb = orders
+                  .filter(o => o.status !== 'cancelada')
+                  .reduce((sum, o) => sum + (o.order_items || []).filter(it => it.plant_id === p.id).reduce((s2, it) => s2 + (Number(it.quantity) || 0), 0), 0)
+                const cuadreSalidasManuales = decrementos
+                  .filter(d => d.plant_id === p.id && ventaLotes.find(vl => vl.id === d.lote_id)?.status !== 'cancelada')
+                  .reduce((sum, d) => sum + (Number(d.quantity) || 0), 0)
+                const cuadreSalidas = cuadreVentasWeb + cuadreSalidasManuales
+                const cuadreDeberian = cuadreCompradas + cuadreHijos - cuadreSalidas - sembradasTotal - perdidasTotal
+                const cuadreStock = Number(p.stock) || 0
                 // Panel "Compra e inventario" (datos leídos de la BD al abrir el modal)
                 const inv = plantInv && plantInv.plantId === p.id ? plantInv : null
                 const invDraft = plantInvDraft && plantInvDraft.plantId === p.id ? plantInvDraft : null
@@ -8158,6 +8186,10 @@ function Admin() {
                                 <button type="button" className="historial-link-btn" onClick={() => setStockLogShowHistorial(v => !v)}>
                                   {stockLogShowHistorial ? 'Ocultar historial' : `Ver historial (${stockLogDeEstaPlanta.length})`}
                                 </button>
+                              </p>
+                              <p style={{ fontSize: 12, margin: '8px 0 0', color: cuadreDeberian === cuadreStock ? '#2E6B47' : '#b06a00' }}>
+                                🧮 Compradas {cuadreCompradas}{cuadreHijos > 0 ? ` + hijos ${cuadreHijos}` : ''} − vendidas/salidas {cuadreSalidas} − sembradas {sembradasTotal} − perdidas {perdidasTotal} = deberían quedar {cuadreDeberian} · Stock guardado: {cuadreStock}
+                                {cuadreDeberian !== cuadreStock ? ' ⚠️ No coincide: revisa el Stock total en "Compra e inventario" o las compras y ventas de esta planta.' : ' ✓'}
                               </p>
                               {stockLogShowHistorial && (stockLogDeEstaPlanta.length === 0 ? (
                                 <p className="historial-empty">Sin registros de siembra ni pérdidas.</p>
