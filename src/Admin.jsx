@@ -1676,7 +1676,7 @@ function Admin() {
       setPlantInvMsg('')
     })()
     return () => { cancelled = true }
-  }, [photoModalPlantId])
+  }, [photoModalPlantId, photoModalPlantId ? compras.filter(c => c.plant_id === photoModalPlantId).length : 0]) // se recarga también si cambia el número de compras de esta planta (ej. al unir una repetida)
 
   useEffect(() => {
     if (!plantNoteModalOpen && plantNoteRecognitionRef.current) {
