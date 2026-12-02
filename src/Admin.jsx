@@ -2416,6 +2416,37 @@ function Admin() {
     loadData()
   }
 
+  // Quita UNA planta de una venta (sin borrar la venta entera) y devuelve su cantidad al stock.
+  async function quitarLineaVenta(d, lote) {
+    const lineas = decrementos.filter(x => x.lote_id === lote.id)
+    if (lineas.length <= 1) {
+      alert('Esta es la única planta de la venta. Para quitarla, usa "🗑️ Eliminar" y se borra toda la venta.')
+      return
+    }
+    const qty = Number(d.quantity) || 0
+    const yaCancelada = lote.status === 'cancelada'
+    const devuelve = qty > 0 && !yaCancelada
+    const aviso = devuelve
+      ? `¿Quitar "${d.plant_name}" (${qty} u.) de esta venta? Se devolverán ${qty} al stock.`
+      : `¿Quitar "${d.plant_name}" de esta venta?`
+    if (!confirm(aviso)) return
+    // Primero se borra la línea; si eso falla, el stock no se toca.
+    const { error } = await supabase.from('decrementos').delete().eq('id', d.id)
+    if (error) { alert('No se pudo quitar la planta: ' + error.message); return }
+    if (devuelve) {
+      if (d.plant_id) {
+        const { data: cur } = await supabase.from('plants').select('stock, stock_disponible').eq('id', d.plant_id).single()
+        if (cur) {
+          await supabase.from('plants').update({ stock: (cur.stock || 0) + qty, stock_disponible: (cur.stock_disponible ?? cur.stock ?? 0) + qty }).eq('id', d.plant_id)
+        }
+      } else if (d.seed_batch_id) {
+        const { data: cur } = await supabase.from('seed_batches').select('stock').eq('id', d.seed_batch_id).single()
+        if (cur) await supabase.from('seed_batches').update({ stock: (cur.stock || 0) + qty }).eq('id', d.seed_batch_id)
+      }
+    }
+    loadData()
+  }
+
   async function updateLoteProveedor(lote, value) {
     const { error } = await supabase.from('compra_lotes').update({ proveedor: value }).eq('id', lote.id)
     if (error) { alert('Error al guardar el cambio: ' + error.message); return }
@@ -9289,6 +9320,16 @@ function Admin() {
                                     <tr key={d.id}>
                                       <td style={{ padding: 2, border: '1px solid #ddd', textAlign: 'center', whiteSpace: 'nowrap' }}>
                                         {plant && plant.image_url ? <img src={plant.image_url} alt={d.plant_name} style={{ width: 34, height: 34, objectFit: 'cover', borderRadius: 3 }} /> : '—'}
+                                        {editingV && (
+                                          <button
+                                            type="button"
+                                            onClick={() => quitarLineaVenta(d, lote)}
+                                            aria-label={`Quitar ${d.plant_name} de la venta`}
+                                            style={{ display: 'block', margin: '4px auto 0', padding: '2px 5px', fontSize: 10, minHeight: 0, lineHeight: 1.2, borderRadius: 6, border: '1px solid #b03434', background: '#fff', color: '#b03434', boxShadow: 'none', whiteSpace: 'nowrap' }}
+                                          >
+                                            🗑️ Quitar
+                                          </button>
+                                        )}
                                       </td>
                                       <td style={{ padding: 2, border: '1px solid #ddd', whiteSpace: 'normal', maxWidth: 120, wordBreak: 'break-word' }}>
                                         {editingV ? <input defaultValue={d.plant_name} onBlur={e => updateDecrementoField(d, 'plant_name', e.target.value)} style={{ width: 90, fontSize: 11 }} /> : d.plant_name}
