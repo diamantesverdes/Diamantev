@@ -125,18 +125,36 @@ function AppInner() {
 
   async function loadData() {
     setLoading(true)
-    const { data: cats } = await supabase.from('categories').select('*').order('name')
     // La tienda y el link compartido (?shared=1) son lo mismo: solo las plantas que el administrador
     // puso en la tienda (Galería > Tienda Cliente).
-    const plantsQuery = supabase.from('plants').select('*').order('name').eq('marcado_cliente', true)
-    const { data: pls0 } = await plantsQuery
+    // Siempre se piden los datos frescos a Supabase. Solo si NO hay conexión (o falla) se usa la
+    // última copia guardada en el celular, para que la tienda siga abriendo sin internet.
+    let cats = null, pls0 = null, sds = null
+    try {
+      const [catsRes, plsRes, sdsRes] = await Promise.all([
+        supabase.from('categories').select('*').order('name'),
+        supabase.from('plants').select('*').order('name').eq('marcado_cliente', true),
+        supabase.from('seed_batches_public').select('*'),
+      ])
+      if (!catsRes.error && !plsRes.error) {
+        cats = catsRes.data
+        pls0 = plsRes.data
+        sds = sdsRes.error ? [] : sdsRes.data
+        try { localStorage.setItem('diamantev_catalogo_v1', JSON.stringify({ cats, pls0, sds })) } catch {}
+      }
+    } catch {}
+    if (!pls0) {
+      try {
+        const saved = JSON.parse(localStorage.getItem('diamantev_catalogo_v1'))
+        if (saved) { cats = saved.cats; pls0 = saved.pls0; sds = saved.sds }
+      } catch {}
+    }
     // De cara al cliente, "stock" siempre es lo Disponible (stock_disponible); el total real del jardín
     // se guarda en stock_total, solo para poder descontarlo correctamente al vender.
     const pls = (pls0 || []).map(p => ({ ...p, stock_total: p.stock, stock: Number(p.stock_disponible ?? p.stock) || 0 }))
     // Semillas marcadas para cliente (vista pública seed_batches_public). Si la vista aún no existe, simplemente no se muestran.
     let seedItems = []
     {
-      const { data: sds } = await supabase.from('seed_batches_public').select('*')
       seedItems = (sds || []).map(sd => ({
         id: `seed:${sd.id}`,
         isSeed: true,
