@@ -117,3 +117,17 @@ setTimeout(() => {
     if (btn) btn.onclick = resetApp
   }
 }, 8000)
+
+// Vigilante de estilos: si la página abre pero SIN sus estilos (botones planos, fotos gigantes),
+// casi siempre es una copia dañada guardada en el celular. En ese caso la app se limpia sola
+// (una vez cada 10 minutos como máximo, y solo si hay internet, para no dejar la app sin archivos).
+setTimeout(() => {
+  try {
+    const estilosOk = getComputedStyle(document.documentElement).getPropertyValue('--cream').trim() !== ''
+    if (estilosOk || !navigator.onLine) return
+    const ultimo = Number(localStorage.getItem('diamantev_reset_estilos') || 0)
+    if (Date.now() - ultimo < 10 * 60 * 1000) return
+    localStorage.setItem('diamantev_reset_estilos', String(Date.now()))
+    resetApp()
+  } catch (e) { /* si algo falla, no se hace nada */ }
+}, 3000)
