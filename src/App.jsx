@@ -625,7 +625,7 @@ function AppInner() {
 
       {/* Buscador siempre a la vista en el catálogo y las categorías (en el inicio sigue el icono 🔍) */}
       {view !== 'home' && (
-        <div className="search-bar" style={{ position: 'relative', background: 'transparent', borderBottom: 'none' }}>
+        <div className="search-bar search-bar-catalogo">
           <input
             id="buscador-catalogo"
             placeholder="🔍 Buscar planta por nombre..."
