@@ -29,7 +29,7 @@ body {
   color: var(--dark);
 }
 
-.app { max-width: 700px; margin: 0 auto; padding-bottom: 40px; position: relative; overflow-x: hidden; }
+.app { max-width: 700px; margin: 0 auto; padding-bottom: 40px; position: relative; overflow-x: hidden; overflow-x: clip; /* 'hidden' rompe position: sticky (barra de arriba y buscador); 'clip' no */ }
 
 
 .banner {
@@ -4073,8 +4073,8 @@ body::before {
 /* Buscador del catálogo: siempre visible (se queda arriba al bajar) y más llamativo */
 .search-bar-catalogo {
   position: sticky;
-  top: 0;
-  z-index: 30;
+  top: 56px; /* justo debajo de la barra de arriba (menú, corazón, lupa, carrito) */
+  z-index: 14;
   padding: 10px 14px;
   background: var(--cream);
   border-bottom: none;
