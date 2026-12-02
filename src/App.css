@@ -4069,3 +4069,33 @@ body::before {
   text-decoration: underline;
   cursor: pointer;
 }
+
+/* Buscador del catálogo: siempre visible (se queda arriba al bajar) y más llamativo */
+.search-bar-catalogo {
+  position: sticky;
+  top: 0;
+  z-index: 30;
+  padding: 10px 14px;
+  background: var(--cream);
+  border-bottom: none;
+  box-shadow: 0 4px 12px rgba(75, 90, 70, 0.18);
+}
+.search-bar-catalogo input {
+  padding: 14px 44px 14px 18px;
+  font-size: 1.05rem;
+  color: var(--dark);
+  background: #fff;
+  border: 2px solid var(--sage-dark);
+  border-radius: 28px;
+  box-shadow: 0 2px 8px rgba(110, 129, 97, 0.25);
+}
+.search-bar-catalogo input::placeholder {
+  color: var(--sage-dark);
+  font-weight: 700;
+  opacity: 1;
+}
+.search-bar-catalogo input:focus {
+  outline: none;
+  border-color: var(--dark);
+  box-shadow: 0 0 0 3px rgba(148, 168, 126, 0.4);
+}
