@@ -34,16 +34,18 @@ export default defineConfig({
         cleanupOutdatedCaches: true,
         clientsClaim: true,
         skipWaiting: true,
+        // Los DATOS de Supabase (plantas, stock, precios) NO se guardan en el service worker:
+        // siempre se piden frescos (la copia sin conexión la maneja App.jsx).
+        // Solo se guardan las FOTOS para que carguen rápido y se vean sin internet.
         runtimeCaching: [
           {
-            urlPattern: /^https:\/\/.*\.supabase\.co\/.*/i,
-            handler: 'NetworkFirst',
+            urlPattern: /^https:\/\/.*\.supabase\.co\/storage\/.*/i,
+            handler: 'StaleWhileRevalidate',
             options: {
-              cacheName: 'supabase-cache',
-              networkTimeoutSeconds: 5,
+              cacheName: 'supabase-fotos',
               expiration: {
-                maxEntries: 200,
-                maxAgeSeconds: 60 * 60 * 24 * 7
+                maxEntries: 300,
+                maxAgeSeconds: 60 * 60 * 24 * 30
               },
               cacheableResponse: {
                 statuses: [0, 200]
