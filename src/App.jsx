@@ -452,9 +452,8 @@ function AppInner() {
         </div>
         <div className="card-body">
           <h3>{plant.name}</h3>
-          {presentacionLabel(plant) && <span className="presentacion-tag">{presentacionLabel(plant)}</span>}
+          {presentacionLabel(plant) && <span className="presentacion-tag">{presentacionLabel(plant)}{minimo(plant) > 1 ? ` (grupo de ${minimo(plant)})` : ''}</span>}
           <p className="price">{precioLabel(plant)}</p>
-          {minimo(plant) > 1 && <p className="venta-minima">Se vende de {minimo(plant)} en {minimo(plant)} unidades</p>}
           <p className={plant.stock > 0 ? 'stock' : 'stock out'}>
             {stockLabelItem(plant)}
           </p>
