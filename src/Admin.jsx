@@ -364,13 +364,21 @@ function rgbToLab(r, g, b) {
   return [116 * fy - 16, 500 * (fx - fy), 200 * (fy - fz)]
 }
 const COLOR_PROTOS = PLANT_COLORS.filter(c => c.rgb).map(c => ({ name: c.name, lab: rgbToLab(...c.rgb) }))
+// Las fotos que se dibujan en un canvas (factura en foto, etiquetas, detección de color) se piden con CORS.
+// Si la app ya guardó esa misma foto como respuesta "opaca" (porque se mostró antes en una <img>),
+// la petición con CORS falla y esa foto sale en blanco. Con un parámetro extra se pide como foto aparte.
+function urlParaCanvas(url) {
+  const u = String(url || '')
+  if (!/^https?:\/\//i.test(u)) return url
+  return u + (u.includes('?') ? '&' : '?') + 'cors=1'
+}
 function loadImageForColor(url) {
   return new Promise((resolve, reject) => {
     const img = new Image()
     img.crossOrigin = 'anonymous'
     img.onload = () => resolve(img)
     img.onerror = () => reject(new Error('No se pudo cargar la foto'))
-    img.src = url
+    img.src = urlParaCanvas(url)
   })
 }
 // Mira el centro de la foto (donde está la flor), ignora hojas / tierra / sombras y
@@ -3472,7 +3480,7 @@ function Admin() {
         const t = setTimeout(() => resolve(null), 8000)
         img.onload = () => { clearTimeout(t); resolve(img) }
         img.onerror = () => { clearTimeout(t); resolve(null) }
-        img.src = url
+        img.src = urlParaCanvas(url)
       })
       const fotos = await Promise.all(lineas.map(l => {
         const url = l.photo_url || l.image_url || (l.plant_id ? plants.find(pl => String(pl.id) === String(l.plant_id))?.image_url : null)
@@ -6040,7 +6048,7 @@ function Admin() {
       img.crossOrigin = 'anonymous'
       img.onload = () => resolve(img)
       img.onerror = () => resolve(null)
-      img.src = url
+      img.src = urlParaCanvas(url)
     })
   }
 
