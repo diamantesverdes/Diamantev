@@ -372,6 +372,15 @@ function urlParaCanvas(url) {
   if (!/^https?:\/\//i.test(u)) return url
   return u + (u.includes('?') ? '&' : '?') + 'cors=1'
 }
+// Datos para el pago que salen al pie de las facturas de VENTA (foto, PDF y texto de WhatsApp).
+// Si quieres cambiarlos, edita solo estas líneas. Si 'numero' queda vacío, el recuadro no se muestra.
+const DATOS_PAGO = {
+  banco: 'Banco Pichincha',
+  tipo: 'Cuenta corriente',
+  numero: '3478228004',
+  titular: 'Elizabeth Mora',
+  cedula: '1712468329',
+}
 function loadImageForColor(url) {
   return new Promise((resolve, reject) => {
     const img = new Image()
@@ -3407,7 +3416,10 @@ function Admin() {
     if (envio2) text += `Envío 2: $${Number(envio2).toFixed(2)}\n`
     if (varios) text += `Varios: $${Number(varios).toFixed(2)}\n`
     text += `Total: $${total.toFixed(2)}\n\n`
-    text += `¡Gracias por tu compra! - Diamantev 🌿`
+    if (DATOS_PAGO.numero) {
+      text += `Datos para tu pago:\n${DATOS_PAGO.banco} — ${DATOS_PAGO.tipo}\nN.° ${DATOS_PAGO.numero}\n${DATOS_PAGO.titular} — C.C. ${DATOS_PAGO.cedula}\n\n`
+    }
+    text += `¡Gracias por tu compra! Espero que estas joyas den alegría a tu corazón 💎 - Diamantev 🌿`
     return text
   }
 
@@ -3471,6 +3483,23 @@ function Admin() {
       doc.setFont(undefined, 'bold')
       doc.text(`Total: $${params.total.toFixed(2)}`, 135, y)
 
+      // Datos para el pago y agradecimiento
+      y += 16
+      if (y > 235) { doc.addPage(); y = 20 }
+      if (DATOS_PAGO.numero) {
+        doc.setFont(undefined, 'bold')
+        doc.text('Datos para tu pago', 15, y); y += 6
+        doc.setFont(undefined, 'normal')
+        doc.text(`${DATOS_PAGO.banco} - ${DATOS_PAGO.tipo}`, 15, y); y += 6
+        doc.setFont(undefined, 'bold')
+        doc.text(`N.° ${DATOS_PAGO.numero}`, 15, y); y += 6
+        doc.setFont(undefined, 'normal')
+        doc.text(`${DATOS_PAGO.titular} - C.C. ${DATOS_PAGO.cedula}`, 15, y); y += 12
+      }
+      doc.setFont(undefined, 'italic')
+      doc.text('¡Gracias por tu compra!', 15, y); y += 6
+      doc.text('Espero que estas joyas den alegría a tu corazón.', 15, y)
+
       doc.save(`${params.filenameSlug}.pdf`)
     } catch (err) {
       alert('No se pudo generar el PDF. Intenta de nuevo.')
@@ -3513,7 +3542,7 @@ function Admin() {
       if (params.envio2) extraRows.push(['Envío 2', Number(params.envio2)])
       if (params.varios) extraRows.push(['Varios', Number(params.varios)])
       const headH = 40 + 40 + (params.cliente ? 34 : 0) + 30 + 16
-      const H = bannerH + headH + 44 + lineas.length * ROW + 24 + extraRows.length * 40 + 84 + 96
+      const H = bannerH + headH + 44 + lineas.length * ROW + 24 + extraRows.length * 40 + 84 + 96 + 560 // sobra alto: al final se recorta a lo usado
       const canvas = document.createElement('canvas')
       canvas.width = W * SCALE
       canvas.height = H * SCALE
@@ -3600,12 +3629,56 @@ function Admin() {
       ctx.textAlign = 'left'; ctx.fillText('Total', W - PAD - 330, y)
       ctx.textAlign = 'right'; ctx.fillText(money(params.total), colTot, y)
 
+      // Datos para el pago + agradecimiento
+      let by = y + 44
+      if (DATOS_PAGO.numero) {
+        const boxX = PAD, boxW = W - PAD * 2, boxH = 190, r = 18
+        ctx.fillStyle = '#F3EAD8'
+        ctx.strokeStyle = '#C8B58A'
+        ctx.lineWidth = 2
+        ctx.beginPath()
+        ctx.moveTo(boxX + r, by)
+        ctx.arcTo(boxX + boxW, by, boxX + boxW, by + boxH, r)
+        ctx.arcTo(boxX + boxW, by + boxH, boxX, by + boxH, r)
+        ctx.arcTo(boxX, by + boxH, boxX, by, r)
+        ctx.arcTo(boxX, by, boxX + boxW, by, r)
+        ctx.closePath()
+        ctx.fill()
+        ctx.stroke()
+        ctx.textAlign = 'center'
+        ctx.fillStyle = '#4a5d3a'
+        ctx.font = `bold 24px ${SERIF}`
+        ctx.fillText('Datos para tu pago', W / 2, by + 44)
+        ctx.fillStyle = '#5a5040'
+        ctx.font = `22px ${SERIF}`
+        ctx.fillText(`${DATOS_PAGO.banco} · ${DATOS_PAGO.tipo}`, W / 2, by + 82)
+        ctx.fillStyle = '#2f3b25'
+        ctx.font = `bold 36px ${SERIF}`
+        ctx.fillText(`N.° ${DATOS_PAGO.numero}`, W / 2, by + 130)
+        ctx.fillStyle = '#5a5040'
+        ctx.font = `22px ${SERIF}`
+        ctx.fillText(`${DATOS_PAGO.titular} · C.C. ${DATOS_PAGO.cedula}`, W / 2, by + 166)
+        by += boxH + 20
+      }
+      by += 36
       ctx.textAlign = 'center'
+      ctx.fillStyle = '#4a5d3a'
+      ctx.font = `bold italic 32px ${SERIF}`
+      ctx.fillText('¡Gracias por tu compra!', W / 2, by + 8)
       ctx.fillStyle = '#7a7060'
       ctx.font = `italic 24px ${SERIF}`
-      ctx.fillText('¡Gracias por tu compra! — Diamantev', W / 2, H - 44)
+      ctx.fillText('Espero que estas joyas den alegría', W / 2, by + 52)
+      ctx.fillText('a tu corazón 💎', W / 2, by + 84)
+      ctx.font = `italic 22px ${SERIF}`
+      ctx.fillText('— Diamantev', W / 2, by + 124)
+      // Espacio abajo para que la hora de WhatsApp no tape nada
+      const finalH = by + 124 + 72
 
-      const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/jpeg', 0.92))
+      const out = document.createElement('canvas')
+      out.width = W * SCALE
+      out.height = Math.round(finalH * SCALE)
+      out.getContext('2d').drawImage(canvas, 0, 0)
+      const blob = await new Promise(resolve => out.toBlob(resolve, 'image/jpeg', 0.92))
       if (!blob) throw new Error('No se pudo crear la imagen')
       const file = new File([blob], `${params.filenameSlug}.jpg`, { type: 'image/jpeg' })
       if (navigator.share && navigator.canShare && navigator.canShare({ files: [file] })) {
