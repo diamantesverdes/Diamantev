@@ -1117,6 +1117,7 @@ function Admin() {
   const [savingVentaLote, setSavingVentaLote] = useState(false)
   const [addToVentaLoteId, setAddToVentaLoteId] = useState(null)
   const [shareVentaMenuId, setShareVentaMenuId] = useState(null)
+  const [shareMenuLado, setShareMenuLado] = useState('left') // de qué lado se abre el menú de compartir factura, para que no se corte en pantalla
   const [shareOrderMenuId, setShareOrderMenuId] = useState(null)
   const [loteBuilderOpen, setLoteBuilderOpen] = useState(false)
   const [loteStep, setLoteStep] = useState('header') // 'method' (elegir cómo ingresar) | 'header' (paso 1) | 'products' (paso 2)
@@ -2634,6 +2635,15 @@ function Admin() {
     if (field === 'plant_name') {
       const newName = (rawValue ?? '').trim()
       if (compra.plant_id && newName && newName !== compraNombre(compra)) await syncPlantName(compra.plant_id, newName)
+    }
+    // La foto de una línea de compra pasa de inmediato a la Galería (a la planta enlazada),
+    // sin esperar a que la compra se reciba. Si la planta ya tiene foto, no se le cambia.
+    if (field === 'image_url' && rawValue && compra.plant_id) {
+      const plantaDeLaLinea = plants.find(p => p.id === compra.plant_id)
+      if (plantaDeLaLinea && !plantaDeLaLinea.image_url) {
+        const { error: errFoto } = await supabase.from('plants').update({ image_url: rawValue }).eq('id', plantaDeLaLinea.id)
+        if (!errFoto) setPlants(prev => prev.map(p => (p.id === plantaDeLaLinea.id ? { ...p, image_url: rawValue } : p)))
+      }
     }
     loadData()
   }
@@ -9495,7 +9505,7 @@ function Admin() {
                                 <div style={{ position: 'relative' }}>
                                   <button
                                     type="button"
-                                    onClick={() => setShareVentaMenuId(shareVentaMenuId === lote.id ? null : lote.id)}
+                                    onClick={e => { setShareMenuLado(e.currentTarget.getBoundingClientRect().left > window.innerWidth / 2 ? 'right' : 'left'); setShareVentaMenuId(shareVentaMenuId === lote.id ? null : lote.id) }}
                                     aria-label="Compartir factura"
                                     style={{ ...({ padding: '6px 10px', fontSize: '0.8rem', minHeight: 0, lineHeight: 1.2, borderRadius: 8, boxShadow: 'none', whiteSpace: 'nowrap', flex: '0 0 auto', boxSizing: 'border-box' }), background: '#fff', color: '#4a5d3a', border: '1px solid #4a5d3a', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 4 }}
                                   >
@@ -9509,7 +9519,7 @@ function Admin() {
                                     Factura
                                   </button>
                                   {shareVentaMenuId === lote.id && (
-                                    <div style={{ position: 'absolute', right: 0, bottom: '110%', background: '#fff', border: '1px solid #ddd', borderRadius: 8, boxShadow: '0 2px 8px rgba(0,0,0,0.18)', overflow: 'hidden', zIndex: 5, minWidth: 170 }}>
+                                    <div style={{ position: 'absolute', ...(shareMenuLado === 'right' ? { right: 0 } : { left: 0 }), bottom: '110%', background: '#fff', border: '1px solid #ddd', borderRadius: 8, boxShadow: '0 2px 8px rgba(0,0,0,0.18)', overflow: 'hidden', zIndex: 5, minWidth: 170, maxWidth: 'calc(100vw - 48px)' }}>
                                       <button
                                         type="button"
                                         onClick={() => { shareVentaInvoiceImage(lote, lineasConProrrateo, subtotal, totalLote); setShareVentaMenuId(null) }}
