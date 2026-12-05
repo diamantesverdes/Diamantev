@@ -4071,15 +4071,32 @@ function Admin() {
   // así el catálogo y el WhatsApp salen como tarjeta con el logo, y no como una dirección larga.
   async function compartirParaCliente(tipo) {
     const catalogo = `${CLIENT_URL}/?shared=1`
-    const waLink = `https://wa.me/${WHATSAPP_NEGOCIO}?text=${encodeURIComponent('Hola Diamantev, vi su catálogo y quisiera más información')}`
+    const waLink = `https://wa.me/${WHATSAPP_NEGOCIO}`
+    const saludo = '¡Hola! 🌿 Gracias por escribirnos.\nSomos Diamantev 💎, vivero de plantas ornamentales en Quito.\n\n🚚 Hacemos envíos a todo el país.\nCada planta es una joya viva 💎'
     const textos = {
-      presentacion: '¡Hola! 🌿 Gracias por escribirnos.\nSomos Diamantev 💎, vivero de plantas ornamentales en Quito.\n\n🚚 Hacemos envíos a todo el país.\nCada planta es una joya viva 💎\n\n📖 Te dejo nuestro catálogo con fotos, precios y disponibilidad 👇',
+      presentacion: `${saludo}\n\n📖 Te dejo nuestro catálogo con fotos, precios y disponibilidad 👇`,
       catalogo,
       whatsapp: `💬 Para pedidos o dudas, escríbenos por WhatsApp 👇\n${waLink}`,
+      // Todo en un solo mensaje: la imagen (banner + logo) con este texto debajo
+      todo: `${saludo}\n\n📖 Mira nuestro catálogo con fotos, precios y disponibilidad 👇\n${catalogo}\n\n💬 Para pedidos o dudas, escríbenos por WhatsApp 👇\n${waLink}`,
     }
     const texto = textos[tipo]
     if (!texto) return
     try {
+      if (tipo === 'todo') {
+        // Se comparte la imagen con el texto como pie de foto. Si este celular o app no acepta imagen + texto, se envía solo el texto.
+        try {
+          const resp = await fetch('/og-diamantev.jpg')
+          const blob = await resp.blob()
+          const file = new File([blob], 'diamantev.jpg', { type: 'image/jpeg' })
+          if (navigator.canShare && navigator.canShare({ files: [file] })) {
+            await navigator.share({ files: [file], text: texto })
+            return
+          }
+        } catch (errImg) {
+          if (errImg && errImg.name === 'AbortError') return
+        }
+      }
       if (navigator.share) await navigator.share({ text: texto })
       else window.open(`https://wa.me/?text=${encodeURIComponent(texto)}`, '_blank')
     } catch (err) {
@@ -6564,7 +6581,11 @@ function Admin() {
             </button>
             {compartirClienteOpen && (
               <div style={{ margin: '0 0 10px 6px', padding: '10px 10px 12px', background: '#fff', border: '1px solid #E3D3C8', borderRadius: 16 }}>
-                <p style={{ margin: '0 2px 8px', fontSize: 12.5, color: '#5a5040', fontWeight: 600 }}>Envíalos en este orden, cada uno en un mensaje aparte:</p>
+                <button type="button" onClick={() => compartirParaCliente('todo')} style={sideMenuItemStyle}>
+                  <span style={{ fontSize: 18 }}>✨</span> Todo en un solo mensaje
+                </button>
+                <p style={{ margin: '4px 2px 0', fontSize: 11.5, color: '#7a7060' }}>Manda la imagen con tu banner y logo, el saludo, el catálogo y tu WhatsApp.</p>
+                <p style={{ margin: '12px 2px 8px', fontSize: 12.5, color: '#5a5040', fontWeight: 600 }}>O por partes, cada una en un mensaje aparte (el catálogo sale como tarjeta):</p>
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
                   <button type="button" onClick={() => compartirParaCliente('presentacion')} style={sideMenuItemStyle}>
                     <span style={{ fontSize: 18 }}>👋</span> 1. Presentación
