@@ -4077,8 +4077,8 @@ function Admin() {
       presentacion: `${saludo}\n\n📖 Te dejo nuestro catálogo con fotos, precios y disponibilidad 👇`,
       catalogo,
       whatsapp: `💬 Para pedidos o dudas, escríbenos por WhatsApp 👇\n${waLink}`,
-      // Todo en un solo mensaje: la imagen (banner + logo) con este texto debajo
-      todo: `${saludo}\n\n📖 Mira nuestro catálogo con fotos, precios y disponibilidad 👇\n${catalogo}\n\n💬 Para pedidos o dudas, escríbenos por WhatsApp 👇\n${waLink}`,
+      // Todo en un solo mensaje: la imagen (banner, saludo y logo con "Catálogo") y, debajo, solo estos enlaces
+      todo: `📖 Catálogo 👇\n${catalogo}\n\n💬 Para pedidos o dudas, escríbenos por WhatsApp 👇\n${waLink}`,
     }
     const texto = textos[tipo]
     if (!texto) return
@@ -4086,7 +4086,9 @@ function Admin() {
       if (tipo === 'todo') {
         // Se comparte la imagen con el texto como pie de foto. Si este celular o app no acepta imagen + texto, se envía solo el texto.
         try {
-          const resp = await fetch('/og-diamantev.jpg')
+          // Por si la app (por ejemplo Messenger) no incluye el texto con la imagen, queda copiado para pegarlo
+          try { await navigator.clipboard.writeText(texto) } catch (errCopia) { /* si no se puede copiar, no pasa nada */ }
+          const resp = await fetch('/saludo-diamantev.jpg')
           const blob = await resp.blob()
           const file = new File([blob], 'diamantev.jpg', { type: 'image/jpeg' })
           if (navigator.canShare && navigator.canShare({ files: [file] })) {
@@ -6584,7 +6586,7 @@ function Admin() {
                 <button type="button" onClick={() => compartirParaCliente('todo')} style={sideMenuItemStyle}>
                   <span style={{ fontSize: 18 }}>✨</span> Todo en un solo mensaje
                 </button>
-                <p style={{ margin: '4px 2px 0', fontSize: 11.5, color: '#7a7060' }}>Manda la imagen con tu banner y logo, el saludo, el catálogo y tu WhatsApp.</p>
+                <p style={{ margin: '4px 2px 0', fontSize: 11.5, color: '#7a7060' }}>Manda una imagen con tu banner, el saludo y el logo, y debajo el enlace del catálogo y tu WhatsApp. El texto de los enlaces queda copiado por si Messenger no lo incluye: mantén pulsado el cuadro de mensaje y pega.</p>
                 <p style={{ margin: '12px 2px 8px', fontSize: 12.5, color: '#5a5040', fontWeight: 600 }}>O por partes, cada una en un mensaje aparte (el catálogo sale como tarjeta):</p>
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
                   <button type="button" onClick={() => compartirParaCliente('presentacion')} style={sideMenuItemStyle}>
