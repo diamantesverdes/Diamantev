@@ -962,6 +962,7 @@ function Admin() {
   const [reporteMesAbierto, setReporteMesAbierto] = useState(null)
   const [storeEditId, setStoreEditId] = useState(null) // fila de la pantalla Tienda abierta para editar tipo, precio y venta mínima
   const [storeModalOpen, setStoreModalOpen] = useState(false) // pantalla "Tienda" (poner/quitar, descuento, carrusel)
+  const [compartirClienteOpen, setCompartirClienteOpen] = useState(false) // opciones de "Compartir catálogo" desplegadas en el menú lateral
   const [storeDiscount, setStoreDiscount] = useState('') // % de descuento escrito en la pantalla Tienda
   const galleryVisibleRef = useRef([]) // plantas que se ven ahora en la galería (para "Todas" en las pantallas)
   const iconRowRef = useRef(null) // fila deslizable de íconos de filtro
@@ -6558,9 +6559,25 @@ function Admin() {
                 <span style={{ fontSize: 18 }}>{c.icon}</span> {c.label}{c.count ? ` (${c.count})` : ''}
               </button>
             ))}
-            <button type="button" onClick={() => { setHomeMenuOpen(false); shareClientLink() }} style={sideMenuItemStyle}>
-              <span style={{ fontSize: 18 }}>💬</span> Compartir catálogo por WhatsApp
+            <button type="button" onClick={() => setCompartirClienteOpen(v => !v)} style={sideMenuItemStyle}>
+              <span style={{ fontSize: 18 }}>💬</span> Compartir catálogo con un cliente {compartirClienteOpen ? '▴' : '▾'}
             </button>
+            {compartirClienteOpen && (
+              <div style={{ margin: '0 0 10px 6px', padding: '10px 10px 12px', background: '#fff', border: '1px solid #E3D3C8', borderRadius: 16 }}>
+                <p style={{ margin: '0 2px 8px', fontSize: 12.5, color: '#5a5040', fontWeight: 600 }}>Envíalos en este orden, cada uno en un mensaje aparte:</p>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                  <button type="button" onClick={() => compartirParaCliente('presentacion')} style={sideMenuItemStyle}>
+                    <span style={{ fontSize: 18 }}>👋</span> 1. Presentación
+                  </button>
+                  <button type="button" onClick={() => compartirParaCliente('catalogo')} style={sideMenuItemStyle}>
+                    <span style={{ fontSize: 18 }}>📖</span> 2. Catálogo
+                  </button>
+                  <button type="button" onClick={() => compartirParaCliente('whatsapp')} style={sideMenuItemStyle}>
+                    <span style={{ fontSize: 18 }}>💬</span> 3. Mi WhatsApp
+                  </button>
+                </div>
+              </div>
+            )}
             <hr style={{ border: 'none', borderTop: '1px solid #E8DFC8', margin: '6px 0' }} />
             <button type="button" onClick={() => { setHomeMenuOpen(false); downloadFullBackup() }} disabled={backupInProgress} style={sideMenuItemStyle}>
               <span style={{ fontSize: 18 }}>💾</span> {backupInProgress ? backupProgress : 'Respaldo completo'}
