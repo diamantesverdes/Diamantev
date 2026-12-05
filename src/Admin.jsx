@@ -374,6 +374,8 @@ function urlParaCanvas(url) {
 }
 // Datos para el pago que salen al pie de las facturas de VENTA (foto, PDF y texto de WhatsApp).
 // Si quieres cambiarlos, edita solo estas líneas. Si 'numero' queda vacío, el recuadro no se muestra.
+// WhatsApp del negocio (con código de país, sin + ni espacios). Se usa en los mensajes para clientes.
+const WHATSAPP_NEGOCIO = '593992734743'
 const DATOS_PAGO = {
   banco: 'Banco Pichincha',
   tipo: 'Cuenta corriente',
@@ -4062,6 +4064,26 @@ function Admin() {
       if (error) { alert('No se pudo actualizar el carrusel: ' + error.message); break }
     }
     await loadData()
+  }
+
+  // Mensajes listos para clientes nuevos (Marketplace, Messenger, WhatsApp). Cada uno se envía por separado:
+  // así el catálogo y el WhatsApp salen como tarjeta con el logo, y no como una dirección larga.
+  async function compartirParaCliente(tipo) {
+    const catalogo = `${CLIENT_URL}/?shared=1`
+    const waLink = `https://wa.me/${WHATSAPP_NEGOCIO}?text=${encodeURIComponent('Hola Diamantev, vi su catálogo y quisiera más información')}`
+    const textos = {
+      presentacion: '¡Hola! 🌿 Gracias por escribirnos.\nSomos Diamantev 💎, vivero de plantas ornamentales en Quito.\n\n🚚 Hacemos envíos a todo el país.\nCada planta es una joya viva 💎\n\n📖 Te dejo nuestro catálogo con fotos, precios y disponibilidad 👇',
+      catalogo,
+      whatsapp: `💬 Para pedidos o dudas, escríbenos por WhatsApp 👇\n${waLink}`,
+    }
+    const texto = textos[tipo]
+    if (!texto) return
+    try {
+      if (navigator.share) await navigator.share({ text: texto })
+      else window.open(`https://wa.me/?text=${encodeURIComponent(texto)}`, '_blank')
+    } catch (err) {
+      if (!(err && err.name === 'AbortError')) alert('No se pudo compartir. Intenta de nuevo.')
+    }
   }
 
   // Link de la tienda (es el mismo catálogo que ve el cliente): no marca nada, solo lo envía
@@ -7900,6 +7922,12 @@ function Admin() {
                                     <button type="button" className="save-note-btn-inline" onClick={aceptar} style={{ flex: 1 }}>✅ Aceptar y generar link</button>
                                   </div>
                                   <button type="button" onClick={copySharedLink} style={{ ...chico, width: '100%', marginTop: 6 }}>📋 Solo copiar el link</button>
+                                  <p style={{ margin: '10px 2px 4px', fontSize: 12.5, color: '#5a5040', fontWeight: 600 }}>Enviar a un cliente nuevo (cada uno va en un mensaje aparte):</p>
+                                  <div style={{ display: 'flex', gap: 6 }}>
+                                    <button type="button" onClick={() => compartirParaCliente('presentacion')} style={{ ...chico, flex: 1, whiteSpace: 'normal' }}>👋 Presentación</button>
+                                    <button type="button" onClick={() => compartirParaCliente('catalogo')} style={{ ...chico, flex: 1, whiteSpace: 'normal' }}>📖 Catálogo</button>
+                                    <button type="button" onClick={() => compartirParaCliente('whatsapp')} style={{ ...chico, flex: 1, whiteSpace: 'normal' }}>💬 Mi WhatsApp</button>
+                                  </div>
                                 </div>
                               </div>
                             </div>,
