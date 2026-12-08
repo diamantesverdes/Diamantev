@@ -8457,19 +8457,27 @@ function Admin() {
                                       target="_blank"
                                       rel="noopener noreferrer"
                                       className="file-label"
-                                      style={{ display: 'inline-block', marginTop: 4, background: 'transparent', color: 'inherit', border: '1px solid #ccc', textDecoration: 'none' }}
+                                      style={{ display: 'inline-block', margin: '4px 0 0', background: 'transparent', color: 'inherit', border: '1px solid #ccc', textDecoration: 'none' }}
                                     >
                                       🔍 Google Lens
                                     </a>
                                   )}
-                                  <button
-                                    type="button"
-                                    onClick={() => abrirAlbumPlanta(p.id)}
-                                    className="file-label"
-                                    style={{ display: 'inline-block', marginTop: 4, background: 'transparent', color: 'inherit', border: '1px solid #ccc', boxShadow: 'none', font: 'inherit', fontWeight: 'inherit', cursor: 'pointer' }}
-                                  >
-                                    📷 Google Fotos
-                                  </button>
+                                  {(() => {
+                                    const crudo = String((invDraft ? invDraft.albumUrl : p.album_url) || p.album_url || '').trim()
+                                    const albumLink = crudo ? (/^https?:\/\//i.test(crudo) ? crudo : 'https://' + crudo) : ''
+                                    return (
+                                      <a
+                                        href={albumLink || '#'}
+                                        target={albumLink ? '_blank' : undefined}
+                                        rel="noopener noreferrer"
+                                        onClick={albumLink ? undefined : e => { e.preventDefault(); abrirAlbumPlanta(p.id) }}
+                                        className="file-label"
+                                        style={{ display: 'inline-block', margin: '4px 0 0', background: 'transparent', color: 'inherit', border: '1px solid #ccc', textDecoration: 'none' }}
+                                      >
+                                        📷 Google Fotos
+                                      </a>
+                                    )
+                                  })()}
                                 </div>
                                 {current.type === 'image' && current.field && current.url && (
                                   <div>
