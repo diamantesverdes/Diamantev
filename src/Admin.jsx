@@ -4283,36 +4283,6 @@ function Admin() {
     setMarcaAguaBusy(false)
   }
 
-  // Lista de códigos y nombres de todas las plantas (sin las de la papelera), agrupada por categoría.
-  // Se comparte con el menú del celular (WhatsApp, Notas, Keep…) o, si no se puede, se copia al portapapeles.
-  async function compartirListaCodigos() {
-    const nombreCat = id => {
-      const c = categories.find(x => x.id === id)
-      if (!c) return 'Sin categoría'
-      const padre = c.parent_id ? categories.find(x => x.id === c.parent_id) : null
-      return `${padre ? padre.name + ' › ' : ''}${c.name}`
-    }
-    const grupos = {}
-    plants.forEach(p => {
-      const k = nombreCat(p.category_id)
-      ;(grupos[k] = grupos[k] || []).push(p)
-    })
-    const claves = Object.keys(grupos).sort((a, b) => (a === 'Sin categoría') - (b === 'Sin categoría') || a.localeCompare(b, 'es'))
-    const lineas = []
-    claves.forEach(k => {
-      const lista = grupos[k].slice().sort((a, b) => String(a.codigo || '~').localeCompare(String(b.codigo || '~'), 'es', { numeric: true }) || String(a.name).localeCompare(String(b.name), 'es'))
-      lineas.push(`${k.toUpperCase()} (${lista.length})`)
-      lista.forEach(p => lineas.push(`${p.codigo ? p.codigo + ' ' : ''}${p.name}`))
-      lineas.push('')
-    })
-    const texto = `Plantas Diamantev (${plants.length})\n\n` + lineas.join('\n').trim()
-    try {
-      if (navigator.share) { await navigator.share({ title: 'Códigos y nombres Diamantev', text: texto }); return }
-    } catch (e) { if (e && e.name === 'AbortError') return }
-    try { await navigator.clipboard.writeText(texto); alert(`Lista copiada (${plants.length} plantas). Pégala en Notas, WhatsApp o donde quieras.`) }
-    catch (e) { window.prompt('Copia la lista:', texto) }
-  }
-
   // Botón "Google Fotos" de la ficha: abre el álbum de la planta; si aún no tiene enlace, lo pide y lo guarda.
   async function abrirAlbumPlanta(plantId) {
     const plant = plants.find(pl => pl.id === plantId)
@@ -6734,9 +6704,6 @@ function Admin() {
               style={sideMenuItemStyle}
             >
               <span style={{ fontSize: 18 }}>🌿</span> Ver tienda
-            </button>
-            <button type="button" onClick={() => { setHomeMenuOpen(false); compartirListaCodigos() }} style={sideMenuItemStyle}>
-              <span style={{ fontSize: 18 }}>📋</span> Lista de códigos
             </button>
             <button type="button" onClick={() => { setHomeMenuOpen(false); abrirMarcaAgua() }} style={sideMenuItemStyle}>
               <span style={{ fontSize: 18 }}>💧</span> Marca de agua
