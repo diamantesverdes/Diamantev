@@ -1267,6 +1267,7 @@ function Admin() {
             precio_unitario: it.precio_unitario != null ? String(it.precio_unitario) : '0',
             plant_id: m.exacta ? m.exacta.id : (m.fuerte ? m.fuerte.id : ''), // '' = planta nueva; con id = se vincula a la que ya tienes (también si el nombre es casi igual)
             manual: false,                          // true cuando tú eliges a mano (ya no se recalcula)
+            category_id: '',                        // categoría de la planta nueva (opcional; así nace con el código de su categoría)
           }
         }),
         envio: result.envio != null ? String(result.envio) : '',
@@ -1302,7 +1303,7 @@ function Admin() {
   }
 
   function addFacturaItem() {
-    setFacturaData(prev => ({ ...prev, items: [...prev.items, { nombre: '', cantidad: '1', precio_unitario: '0', plant_id: '', manual: false }] }))
+    setFacturaData(prev => ({ ...prev, items: [...prev.items, { nombre: '', cantidad: '1', precio_unitario: '0', plant_id: '', manual: false, category_id: '' }] }))
   }
 
   function removeFacturaItem(index) {
@@ -1338,7 +1339,7 @@ function Admin() {
       let creada = false
       if (!planta) {
         const { data: nueva, error: plantError } = await supabase.from('plants').insert({
-          name: nombre, category_id: null, price: 0, stock: 0, image_url: null, active: false, flagged: true,
+          name: nombre, category_id: item.category_id || null, price: 0, stock: 0, image_url: null, active: false, flagged: !item.category_id,
         }).select().single()
         if (plantError || !nueva) { alert('No se pudo crear la planta "' + nombre + '": ' + (plantError ? plantError.message : '')); continue }
         planta = nueva
@@ -1349,7 +1350,7 @@ function Admin() {
       }
 
       const row = {
-        plant_id: planta.id, plant_name: planta.name, ...(creada ? { new_plant_category: null } : {}),
+        plant_id: planta.id, plant_name: planta.name, ...(creada ? { new_plant_category: item.category_id || null } : {}),
         quantity, unit_cost, sale_price: null, image_url: null, total: quantity * unit_cost,
         proveedor: facturaData.proveedor || null, status: 'pedido', lote_id: lote.id,
         crea_planta: creada, // true = esta compra creó la planta (solo esas se pueden borrar junto con la compra)
@@ -11754,6 +11755,16 @@ function Admin() {
                                       <option value="">🆕 Crear como planta nueva</option>
                                       {plantasOrdenadas.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
                                     </select>
+                                    {!item.plant_id && (
+                                      <select
+                                        value={item.category_id || ''}
+                                        onChange={e => updateFacturaItem(idx, 'category_id', e.target.value)}
+                                        style={{ width: '100%', marginTop: 4, padding: 6, borderRadius: 6, border: '1px solid #ccc', fontSize: '0.8rem', boxSizing: 'border-box' }}
+                                      >
+                                        <option value="">📁 Categoría (opcional, puedes elegirla después)</option>
+                                        {assignableCategories().map(c => <option key={c.id} value={c.id}>{c.emoji} {c.name}</option>)}
+                                      </select>
+                                    )}
                                   </div>
                                 )
                               })
