@@ -1660,7 +1660,7 @@ function Admin() {
     ;(async () => {
       let plantRow = null, cs = null, ls = null
       try {
-        const r1 = await supabase.from('plants').select('id, category_id, stock, stock_disponible, label_printed_count, label_placed_count, label_name_printed_count, label_name_placed_count').eq('id', plantId).single()
+        const r1 = await supabase.from('plants').select('id, category_id, stock, stock_disponible, label_printed_count, label_placed_count, label_name_printed_count, label_name_placed_count, album_url').eq('id', plantId).single()
         const r2 = await supabase.from('compras').select('*').eq('plant_id', plantId).order('created_at', { ascending: false })
         if (!r1.error && !r2.error) {
           plantRow = r1.data
@@ -1689,6 +1689,7 @@ function Admin() {
         placed: String(plantRow?.label_placed_count || 0),
         namePrinted: String(Math.max(0, (Number(plantRow?.label_name_printed_count) || 0) - (Number(plantRow?.label_name_placed_count) || 0))),
         namePlaced: String(plantRow?.label_name_placed_count || 0),
+        albumUrl: plantRow?.album_url || '',
         ...invCompraFields(cs, ls, cs[0]?.id),
       }
       setPlantInv({ plantId, compras: cs, lotes: ls })
@@ -4199,7 +4200,7 @@ function Admin() {
     const errores = []
 
     // 1) Planta: categoría, stock y etiquetas
-    const plantUpdates = { category_id: d.categoryId || null, stock, stock_disponible: stockDisponible, label_printed_count: printed, label_placed_count: placed, label_name_printed_count: namePrinted, label_name_placed_count: namePlaced }
+    const plantUpdates = { category_id: d.categoryId || null, stock, stock_disponible: stockDisponible, label_printed_count: printed, label_placed_count: placed, label_name_printed_count: namePrinted, label_name_placed_count: namePlaced, album_url: (() => { const u = String(d.albumUrl || '').trim(); if (!u) return null; return /^https?:\/\//i.test(u) ? u : 'https://' + u })() }
     const { error: pErr } = await supabase.from('plants').update(plantUpdates).eq('id', plantId)
     if (pErr) errores.push('inventario: ' + pErr.message)
     else {
@@ -8792,6 +8793,30 @@ function Admin() {
                                     <span style={{ fontSize: 13, color: '#5B4636', alignSelf: 'center' }}>🏷️ Etiquetas con nombre:</span>
                                     <label style={{ fontSize: 12, color: '#5B4636' }}>Tengo (disponibles)<br /><input type="number" min="0" step="1" inputMode="numeric" value={invDraft.namePrinted} onChange={e => setInvDraft({ namePrinted: e.target.value })} style={{ width: 70 }} /></label>
                                     <label style={{ fontSize: 12, color: '#5B4636' }}>Colocadas (puestas)<br /><input type="number" min="0" step="1" inputMode="numeric" value={invDraft.namePlaced} onChange={e => setInvDraft({ namePlaced: e.target.value })} style={{ width: 70 }} /></label>
+                                  </div>
+
+                                  <div style={{ margin: '10px 0 4px' }}>
+                                    <label style={{ fontSize: 13, color: '#5B4636', display: 'block', marginBottom: 4 }}>📷 Álbum de fotos (Google Fotos)</label>
+                                    <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+                                      <input
+                                        type="url"
+                                        inputMode="url"
+                                        placeholder="Pega aquí el enlace del álbum"
+                                        value={invDraft.albumUrl || ''}
+                                        onChange={e => setInvDraft({ albumUrl: e.target.value })}
+                                        style={{ flex: 1, minWidth: 180 }}
+                                      />
+                                      {(invDraft.albumUrl || '').trim() && (
+                                        <a
+                                          href={/^https?:\/\//i.test(invDraft.albumUrl.trim()) ? invDraft.albumUrl.trim() : 'https://' + invDraft.albumUrl.trim()}
+                                          target="_blank"
+                                          rel="noopener noreferrer"
+                                          style={{ fontSize: 13, whiteSpace: 'nowrap' }}
+                                        >
+                                          Abrir álbum ↗
+                                        </a>
+                                      )}
+                                    </div>
                                   </div>
 
                                   <div className="admin-item-actions" style={{ marginTop: 10, alignItems: 'center' }}>
