@@ -8456,7 +8456,8 @@ function Admin() {
                                       href={`https://lens.google.com/uploadbyurl?url=${encodeURIComponent(current.url)}`}
                                       target="_blank"
                                       rel="noopener noreferrer"
-                                      style={{ display: 'inline-block', marginTop: 6, border: '1px solid #ccc', borderRadius: 6, padding: '6px 10px', color: 'inherit', textDecoration: 'none', fontSize: 14 }}
+                                      className="file-label"
+                                      style={{ display: 'inline-block', marginTop: 4, background: 'transparent', color: 'inherit', border: '1px solid #ccc', textDecoration: 'none' }}
                                     >
                                       🔍 Google Lens
                                     </a>
@@ -8464,7 +8465,8 @@ function Admin() {
                                   <button
                                     type="button"
                                     onClick={() => abrirAlbumPlanta(p.id)}
-                                    style={{ display: 'inline-block', marginTop: 6, border: '1px solid #ccc', borderRadius: 6, padding: '6px 10px', background: 'transparent', color: 'inherit', fontSize: 14, cursor: 'pointer' }}
+                                    className="file-label"
+                                    style={{ display: 'inline-block', marginTop: 4, background: 'transparent', color: 'inherit', border: '1px solid #ccc', boxShadow: 'none', font: 'inherit', fontWeight: 'inherit', cursor: 'pointer' }}
                                   >
                                     📷 Google Fotos
                                   </button>
