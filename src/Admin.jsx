@@ -282,6 +282,57 @@ const esNombreCodigo = n => {
   return t.split(/[\s]+/).some(w => /^(?:(?:IMG|PXL|DSC|DSCN|WP|MVIMG|PHOTO|FOTO|IMAGE)[_-]?)?[0-9a-f_-]{8,}$/i.test(w) && (w.match(/\d/g) || []).length >= 4)
 }
 // Plantas que se numeran ("Epidendrum 5"): si escribes la base ("Epidendrum"), dice cuál es el último número y cuál toca.
+// ---------- Marca de agua: fotos guardadas solo en este celular (IndexedDB), sin usar espacio de la app ----------
+const MW_DB = 'diamantev-marca-agua'
+function mwOpenDb() {
+  return new Promise((resolve, reject) => {
+    const req = indexedDB.open(MW_DB, 1)
+    req.onupgradeneeded = () => { req.result.createObjectStore('fotos', { keyPath: 'id' }) }
+    req.onsuccess = () => resolve(req.result)
+    req.onerror = () => reject(req.error)
+  })
+}
+async function mwGetAll() {
+  const db = await mwOpenDb()
+  return new Promise((resolve, reject) => {
+    const r = db.transaction('fotos', 'readonly').objectStore('fotos').getAll()
+    r.onsuccess = () => resolve(r.result || [])
+    r.onerror = () => reject(r.error)
+  })
+}
+async function mwPut(item) {
+  const db = await mwOpenDb()
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction('fotos', 'readwrite')
+    tx.objectStore('fotos').put(item)
+    tx.oncomplete = () => resolve()
+    tx.onerror = () => reject(tx.error)
+  })
+}
+async function mwDelete(id) {
+  const db = await mwOpenDb()
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction('fotos', 'readwrite')
+    tx.objectStore('fotos').delete(id)
+    tx.oncomplete = () => resolve()
+    tx.onerror = () => reject(tx.error)
+  })
+}
+// Reduce la foto (máx. 1600 px) antes de guardarla
+async function mwReducir(file, max = 1600) {
+  const url = URL.createObjectURL(file)
+  try {
+    const img = await new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = url })
+    const k = Math.min(1, max / Math.max(img.width, img.height))
+    const c = document.createElement('canvas')
+    c.width = Math.round(img.width * k)
+    c.height = Math.round(img.height * k)
+    c.getContext('2d').drawImage(img, 0, 0, c.width, c.height)
+    return await new Promise(r => c.toBlob(r, 'image/jpeg', 0.9))
+  } finally { URL.revokeObjectURL(url) }
+}
+const MW_MAX = 10
+
 function siguienteNumeroPlanta(texto, plantas) {
   const t = String(texto || '').trim().replace(/\s+\d+$/, '').trim()
   if (t.length < 3) return null
@@ -956,6 +1007,10 @@ function Admin() {
   const [intSaving, setIntSaving] = useState(false)
   const [intForm, setIntForm] = useState({ contacto: '', fecha: '', nota: '', entregados: [], recibidos: [] })
   const [carouselModalOpen, setCarouselModalOpen] = useState(false) // pantalla Carrusel
+  const [marcaAguaOpen, setMarcaAguaOpen] = useState(false) // pantalla Marca de agua
+  const [marcaAguaItems, setMarcaAguaItems] = useState([]) // { id, blob, url, creado }
+  const [marcaAguaSel, setMarcaAguaSel] = useState(new Set())
+  const [marcaAguaBusy, setMarcaAguaBusy] = useState(false)
   const [carouselPickFor, setCarouselPickFor] = useState(null) // planta a la que se le elige la foto del carrusel
   const [storeListSearch, setStoreListSearch] = useState('')
   const [reporteAnio, setReporteAnio] = useState(String(new Date().getFullYear()))
@@ -4172,6 +4227,62 @@ function Admin() {
   }
 
   // Guarda de una vez todo el panel "Compra e inventario" de la planta abierta
+  // ---------- Marca de agua: sube hasta 10 fotos, compártelas con la marca DIAMANTEV y bórralas ----------
+  async function abrirMarcaAgua() {
+    setMarcaAguaOpen(true)
+    try {
+      const todos = (await mwGetAll()).sort((a, b) => (a.creado || 0) - (b.creado || 0))
+      setMarcaAguaItems(prev => { prev.forEach(x => URL.revokeObjectURL(x.url)); return todos.map(t => ({ ...t, url: URL.createObjectURL(t.blob) })) })
+      setMarcaAguaSel(new Set())
+    } catch (err) { console.error('Marca de agua: no se pudo leer', err) }
+  }
+
+  async function agregarFotosMarcaAgua(e) {
+    const files = Array.from(e.target.files || [])
+    e.target.value = ''
+    if (files.length === 0) return
+    const cupo = MW_MAX - marcaAguaItems.length
+    if (cupo <= 0) { alert(`Ya tienes ${MW_MAX} fotos. Borra alguna para subir más.`); return }
+    if (files.length > cupo) alert(`Solo caben ${cupo} más (máximo ${MW_MAX}). Agrego las primeras ${cupo}.`)
+    setMarcaAguaBusy(true)
+    try {
+      const nuevos = []
+      for (const f of files.slice(0, cupo)) {
+        const blob = await mwReducir(f)
+        if (!blob) continue
+        const item = { id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`, blob, creado: Date.now() }
+        await mwPut(item)
+        nuevos.push({ ...item, url: URL.createObjectURL(blob) })
+      }
+      setMarcaAguaItems(prev => [...prev, ...nuevos])
+    } catch (err) { alert('No se pudieron guardar las fotos: ' + (err && err.message ? err.message : err)) }
+    setMarcaAguaBusy(false)
+  }
+
+  async function borrarFotosMarcaAgua(ids) {
+    for (const id of ids) { try { await mwDelete(id) } catch (err) { console.error(err) } }
+    setMarcaAguaItems(prev => { prev.filter(x => ids.includes(x.id)).forEach(x => URL.revokeObjectURL(x.url)); return prev.filter(x => !ids.includes(x.id)) })
+    setMarcaAguaSel(prev => { const n = new Set(prev); ids.forEach(id => n.delete(id)); return n })
+  }
+
+  async function compartirFotosMarcaAgua(items) {
+    if (items.length === 0) return
+    setMarcaAguaBusy(true)
+    try {
+      const files = []
+      for (const it of items) {
+        const marcada = await watermarkBlob(it.blob)
+        if (marcada) files.push(new File([marcada], `diamantev-${files.length + 1}.jpg`, { type: 'image/jpeg' }))
+      }
+      if (files.length === 0) { alert('No se pudo poner la marca de agua en las fotos.') }
+      else if (navigator.share && navigator.canShare && navigator.canShare({ files })) { await navigator.share({ title: 'Diamantev', files }) }
+      else {
+        files.forEach(f => { const u = URL.createObjectURL(f); const a = document.createElement('a'); a.href = u; a.download = f.name; a.click(); URL.revokeObjectURL(u) })
+      }
+    } catch (err) { if (err && err.name !== 'AbortError') alert('No se pudo compartir: ' + (err.message || err)) }
+    setMarcaAguaBusy(false)
+  }
+
   // Lista de códigos y nombres de todas las plantas (sin las de la papelera), agrupada por categoría.
   // Se comparte con el menú del celular (WhatsApp, Notas, Keep…) o, si no se puede, se copia al portapapeles.
   async function compartirListaCodigos() {
@@ -6627,6 +6738,9 @@ function Admin() {
             <button type="button" onClick={() => { setHomeMenuOpen(false); compartirListaCodigos() }} style={sideMenuItemStyle}>
               <span style={{ fontSize: 18 }}>📋</span> Lista de códigos
             </button>
+            <button type="button" onClick={() => { setHomeMenuOpen(false); abrirMarcaAgua() }} style={sideMenuItemStyle}>
+              <span style={{ fontSize: 18 }}>💧</span> Marca de agua
+            </button>
             {cards.filter(c => !['galeria', 'notas', 'ingresos', 'pedidos', 'intercambios', 'tabla', 'reporte'].includes(c.key)).map(c => (
               <button key={c.key} type="button" onClick={() => { setHomeMenuOpen(false); setView(c.key) }} style={sideMenuItemStyle}>
                 <span style={{ fontSize: 18 }}>{c.icon}</span> {c.label}{c.count ? ` (${c.count})` : ''}
@@ -8140,6 +8254,55 @@ function Admin() {
                       })}
                   </div>
                 </>
+              )}
+
+              {marcaAguaOpen && createPortal(
+                <div onClick={() => setMarcaAguaOpen(false)} style={{ position: 'fixed', inset: 0, zIndex: 3500, background: 'rgba(0,0,0,0.45)', display: 'flex', alignItems: 'flex-end', justifyContent: 'center' }}>
+                  <div onClick={e => e.stopPropagation()} style={{ background: '#FBF6EC', width: '100%', maxWidth: 560, maxHeight: '92vh', overflowY: 'auto', borderRadius: '16px 16px 0 0', padding: 16, boxSizing: 'border-box' }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
+                      <strong style={{ fontSize: 18 }}>💧 Marca de agua</strong>
+                      <button type="button" aria-label="Cerrar" onClick={() => setMarcaAguaOpen(false)} style={{ border: 'none', background: 'none', boxShadow: 'none', fontSize: 22, cursor: 'pointer' }}>✕</button>
+                    </div>
+                    <p style={{ margin: '0 0 10px', fontSize: 13, color: '#6b5a45' }}>
+                      Sube hasta {MW_MAX} fotos, compártelas con la marca DIAMANTEV y bórralas cuando ya no las necesites. Se guardan solo en este celular, no usan espacio de la app.
+                    </p>
+                    <label className="file-label" style={{ display: 'inline-block', background: 'transparent', color: 'inherit', border: '1px solid #ccc', cursor: marcaAguaBusy ? 'default' : 'pointer', opacity: marcaAguaBusy ? 0.6 : 1 }}>
+                      {marcaAguaBusy ? 'Procesando...' : `➕ Agregar fotos (${marcaAguaItems.length}/${MW_MAX})`}
+                      <input type="file" accept="image/*" multiple disabled={marcaAguaBusy} onChange={agregarFotosMarcaAgua} style={{ display: 'none' }} />
+                    </label>
+                    {marcaAguaItems.length === 0 ? (
+                      <p style={{ marginTop: 14, fontSize: 13, color: '#8a7d68' }}>Todavía no hay fotos. Toca “Agregar fotos” y elige de tu galería.</p>
+                    ) : (
+                      <>
+                        <p style={{ margin: '12px 0 6px', fontSize: 12, color: '#7a7060' }}>Toca una foto para seleccionarla.</p>
+                        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 8 }}>
+                          {marcaAguaItems.map(it => {
+                            const sel = marcaAguaSel.has(it.id)
+                            return (
+                              <div key={it.id} style={{ position: 'relative', aspectRatio: '1 / 1', borderRadius: 10, overflow: 'hidden', border: sel ? '3px solid #6E8161' : '1px solid #ddd', boxSizing: 'border-box' }}>
+                                <img src={it.url} alt="" onClick={() => setMarcaAguaSel(prev => { const n = new Set(prev); if (n.has(it.id)) n.delete(it.id); else n.add(it.id); return n })} style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block', cursor: 'pointer' }} />
+                                {sel && <span style={{ position: 'absolute', top: 4, left: 4, background: '#6E8161', color: '#fff', borderRadius: 10, padding: '0 6px', fontSize: 12 }}>✓</span>}
+                                <button type="button" aria-label="Borrar foto" onClick={() => borrarFotosMarcaAgua([it.id])} style={{ position: 'absolute', top: 4, right: 4, width: 26, height: 26, minHeight: 0, padding: 0, borderRadius: 13, border: 'none', background: 'rgba(0,0,0,0.55)', color: '#fff', fontSize: 13, cursor: 'pointer', boxShadow: 'none' }}>🗑</button>
+                              </div>
+                            )
+                          })}
+                        </div>
+                        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 12 }}>
+                          <button type="button" className="save-note-btn-inline" disabled={marcaAguaBusy || marcaAguaSel.size === 0} onClick={() => compartirFotosMarcaAgua(marcaAguaItems.filter(x => marcaAguaSel.has(x.id)))}>
+                            {marcaAguaBusy ? 'Preparando...' : `📲 Compartir con marca (${marcaAguaSel.size})`}
+                          </button>
+                          <button type="button" onClick={() => setMarcaAguaSel(marcaAguaSel.size === marcaAguaItems.length ? new Set() : new Set(marcaAguaItems.map(x => x.id)))} style={{ border: '1px solid #ccc', background: 'transparent', boxShadow: 'none', borderRadius: 8, padding: '6px 10px', cursor: 'pointer' }}>
+                            {marcaAguaSel.size === marcaAguaItems.length ? 'Quitar selección' : 'Seleccionar todas'}
+                          </button>
+                          <button type="button" onClick={() => { if (confirm(`¿Borrar ${marcaAguaItems.length} foto(s) de esta lista?`)) borrarFotosMarcaAgua(marcaAguaItems.map(x => x.id)) }} style={{ border: '1px solid #c99', background: 'transparent', color: '#a33', boxShadow: 'none', borderRadius: 8, padding: '6px 10px', cursor: 'pointer' }}>
+                            🗑 Borrar todas
+                          </button>
+                        </div>
+                      </>
+                    )}
+                  </div>
+                </div>,
+                document.body
               )}
 
               {seedSheetId && (() => {
