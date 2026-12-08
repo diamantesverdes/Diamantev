@@ -4168,6 +4168,22 @@ function Admin() {
   }
 
   // Guarda de una vez todo el panel "Compra e inventario" de la planta abierta
+  // Botón "Google Fotos" de la ficha: abre el álbum de la planta; si aún no tiene enlace, lo pide y lo guarda.
+  async function abrirAlbumPlanta(plantId) {
+    const plant = plants.find(pl => pl.id === plantId)
+    const norm = s => { const u = String(s || '').trim(); if (!u) return ''; return /^https?:\/\//i.test(u) ? u : 'https://' + u }
+    const guardado = norm(plantInvDraft && plantInvDraft.plantId === plantId ? plantInvDraft.albumUrl : plant?.album_url)
+    if (guardado) { window.open(guardado, '_blank', 'noopener,noreferrer'); return }
+    const pegado = window.prompt('Esta planta aún no tiene álbum.\nPega aquí el enlace del álbum de Google Fotos:')
+    const u = norm(pegado)
+    if (!u) return
+    const { error } = await supabase.from('plants').update({ album_url: u }).eq('id', plantId)
+    if (error) { alert(`No se pudo guardar el enlace: ${error.message}`); return }
+    setPlants(prev => prev.map(pl => (pl.id === plantId ? { ...pl, album_url: u } : pl)))
+    setPlantInvDraft(d => (d && d.plantId === plantId ? { ...d, albumUrl: u } : d))
+    setPlantInvBase(d => (d && d.plantId === plantId ? { ...d, albumUrl: u } : d))
+  }
+
   async function savePlantInv() {
     const d = plantInvDraft
     if (!d || !plantInv || savingPlantInv) return
@@ -8434,18 +8450,25 @@ function Admin() {
                                   />
                                 </label>
                                 )}
-                                {current.type === 'image' && current.url && (
-                                  <div>
+                                <div style={{ display: 'flex', gap: 8, justifyContent: 'center', flexWrap: 'wrap' }}>
+                                  {current.type === 'image' && current.url && (
                                     <a
                                       href={`https://lens.google.com/uploadbyurl?url=${encodeURIComponent(current.url)}`}
                                       target="_blank"
                                       rel="noopener noreferrer"
                                       style={{ display: 'inline-block', marginTop: 6, border: '1px solid #ccc', borderRadius: 6, padding: '6px 10px', color: 'inherit', textDecoration: 'none', fontSize: 14 }}
                                     >
-                                      🔍 Buscar en Google Lens
+                                      🔍 Google Lens
                                     </a>
-                                  </div>
-                                )}
+                                  )}
+                                  <button
+                                    type="button"
+                                    onClick={() => abrirAlbumPlanta(p.id)}
+                                    style={{ display: 'inline-block', marginTop: 6, border: '1px solid #ccc', borderRadius: 6, padding: '6px 10px', background: 'transparent', color: 'inherit', fontSize: 14, cursor: 'pointer' }}
+                                  >
+                                    📷 Google Fotos
+                                  </button>
+                                </div>
                                 {current.type === 'image' && current.field && current.url && (
                                   <div>
                                     <button
