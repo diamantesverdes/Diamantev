@@ -1059,13 +1059,14 @@ function Admin() {
 
   function exportTableToExcel(rows) {
     const headers = [
-      'Código', 'Nombre', 'Categoría', 'Proveedor', 'Costo', 'Costo + envío', 'Precio', 'Precio con descuento', 'Stock', 'Disponible', 'Altura',
+      'Código', 'Nombre', 'Código + Nombre', 'Categoría', 'Proveedor', 'Costo', 'Costo + envío', 'Precio', 'Precio con descuento', 'Stock', 'Disponible', 'Altura',
       'Nueva', 'Descuento', 'Próximamente', 'Para revisar', 'Floreció', 'Vendió',
       'N° de compra', 'Fecha de compra', 'N° de venta', 'Fecha de venta', 'Álbum de fotos',
     ]
     const data = rows.map(r => [
       r.codigo || '',
       r.name,
+      `${r.codigo ? r.codigo + ' ' : ''}${r.name || ''}`.trim(),
       r.categoria,
       r.proveedor,
       r.costoSinEnvio != null ? Number(r.costoSinEnvio.toFixed(2)) : '',
