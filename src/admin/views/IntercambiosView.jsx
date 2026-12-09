@@ -1,0 +1,281 @@
+import { createPortal } from 'react-dom'
+import { INT_ESTADOS, INT_SQL, folioInt } from '../utils/intercambios'
+import { coincideBusqueda, normalizarBusqueda } from '../utils/busqueda'
+import { compararPlantasNumeradas, siguienteNumeroPlanta } from '../utils/plantas'
+
+export default function IntercambiosView(props) {
+  const {
+    abrirEditarIntercambio, abrirNuevoIntercambio, cambiarEstadoIntercambio,
+    eliminarIntercambio, guardarIntercambio, intEstadoFilter, intFocus, intForm, intFormOpen,
+    intPicker, intSaving, intSearch, intercambioItems, intercambios, intercambiosOk, lotes,
+    openCards, plants, resolverPlantaFila, setIntEstadoFilter, setIntFocus, setIntForm,
+    setIntFormOpen, setIntPicker, setIntSearch, toggleCard, ventaLotes,
+  } = props
+
+  const term = normalizarBusqueda(intSearch.trim())
+  const itemsDe = i => intercambioItems.filter(x => x.intercambio_id === i.id)
+  const cuenta = e => intercambioItems.filter(x => x.direccion === 'recibido' && x.estado === e).length
+  const fechaDe = i => (i.fecha ? new Date(`${i.fecha}T12:00:00`).toLocaleDateString() : '')
+  const filtrados = intercambios.filter(i => {
+    const its = itemsDe(i)
+    if (intEstadoFilter !== 'all' && !its.some(x => x.direccion === 'recibido' && x.estado === intEstadoFilter)) return false
+    if (!term) return true
+    return [folioInt(i), i.contacto, i.nota, ...its.map(x => x.plant_name)].some(t => normalizarBusqueda(t).includes(term))
+  })
+  const chip = (key, texto) => (
+    <button key={key} type="button" onClick={() => setIntEstadoFilter(key)}
+      style={{ padding: '6px 12px', fontSize: 13, minHeight: 0, lineHeight: 1.2, borderRadius: 16, boxShadow: 'none', whiteSpace: 'nowrap', fontWeight: intEstadoFilter === key ? 700 : 500, background: intEstadoFilter === key ? '#E8F1E0' : '#fff', border: `2px solid ${intEstadoFilter === key ? '#4a5d3a' : '#d8cfb8'}`, color: '#5B4636' }}>
+      {texto}
+    </button>
+  )
+  const lineaForm = (lado, r, idx) => {
+    const pl = resolverPlantaFila(r)
+    const setRow = patch => setIntForm(f => ({ ...f, [lado]: f[lado].map((x, j) => (j === idx ? { ...x, ...patch } : x)) }))
+    let pista = ''
+    let colorPista = '#7a7060'
+    if (r.name.trim()) {
+      if (lado === 'entregados') {
+        if (!pl) { pista = '⚠️ No existe en tu galería'; colorPista = '#b03434' }
+        else {
+          // al editar, lo que esta misma línea ya entregó cuenta como disponible
+          const disp = (Number(pl.stock) || 0) + (r.itemId && r.origPlantId === String(pl.id) ? (Number(r.origQty) || 0) : 0)
+          if (disp < (Number(r.qty) || 0)) { pista = `⚠️ Solo tienes ${disp} disponible${disp === 1 ? '' : 's'}`; colorPista = '#b03434' }
+          else pista = `Stock: ${pl.stock || 0}${r.itemId ? ` (+${Number(r.origQty) || 0} de este intercambio)` : ''}`
+        }
+      } else pista = pl ? `Ya existe (stock ${pl.stock || 0}). Lo recibido no se suma hasta que quede Establecida.` : `🌱 Planta nueva: se crea oculta y sin stock.${r.file ? ' Con foto ✓' : ' Toca 📷 para subir su foto.'}`
+    }
+    const clave = `${lado}-${idx}`
+    const escrito = r.name.trim()
+    const sugerencias = (intFocus === clave && escrito && !(pl && normalizarBusqueda(pl.name) === normalizarBusqueda(escrito)))
+      ? plants.filter(x => coincideBusqueda(x.name, escrito)).sort(compararPlantasNumeradas).slice(0, 40)
+      : []
+    const miniatura = (pl2, size) => (pl2 && pl2.image_url
+      ? <img src={pl2.image_url} alt="" loading="lazy" style={{ width: size, height: size, objectFit: 'cover', borderRadius: 8, flexShrink: 0, border: '1px solid #ddd' }} />
+      : <div style={{ width: size, height: size, borderRadius: 8, flexShrink: 0, border: '1px dashed #ccc', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: size * 0.45, color: '#bbb' }}>🌱</div>)
+    return (
+      <div key={idx} style={{ position: 'relative', display: 'flex', gap: 6, alignItems: 'center', marginBottom: 8, flexWrap: 'wrap' }}>
+        {pl ? miniatura(pl, 40) : (r.file ? <img src={URL.createObjectURL(r.file)} alt="" style={{ width: 40, height: 40, objectFit: 'cover', borderRadius: 8, flexShrink: 0, border: '1px solid #ddd' }} /> : null)}
+        <input placeholder={lado === 'entregados' ? 'Planta que entregas' : 'Planta que recibes'} value={r.name}
+          onChange={e => setRow({ name: e.target.value })}
+          onFocus={() => setIntFocus(clave)}
+          onBlur={() => setTimeout(() => setIntFocus(f => (f === clave ? null : f)), 200)}
+          style={{ flex: '1 1 130px', minWidth: 0, boxSizing: 'border-box' }} />
+        <button type="button" aria-label="Elegir planta con fotos" title="Elegir con fotos"
+          onClick={() => setIntPicker({ lado, idx, term: '' })}
+          style={{ width: 36, height: 36, minHeight: 0, padding: 0, fontSize: 18, borderRadius: 10, boxShadow: 'none', cursor: 'pointer' }}>🖼️</button>
+        {lado === 'recibidos' && !pl && (
+          <label title="Subir foto desde tu celular" style={{ width: 36, height: 36, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', fontSize: 18, borderRadius: 10, border: '2px solid #aaa', cursor: 'pointer', background: '#fff', boxSizing: 'border-box' }}>
+            📷
+            <input type="file" accept="image/*" style={{ display: 'none' }} onChange={e => { setRow({ file: e.target.files[0] || null }); e.target.value = '' }} />
+          </label>
+        )}
+        <input type="number" inputMode="numeric" min="1" value={r.qty} onChange={e => setRow({ qty: e.target.value })} style={{ width: 62, boxSizing: 'border-box' }} aria-label="Cantidad" />
+        <button type="button" aria-label="Quitar fila" onClick={() => setIntForm(f => ({ ...f, [lado]: f[lado].filter((_, j) => j !== idx) }))}
+          style={{ width: 28, border: 'none', background: 'none', boxShadow: 'none', padding: 0, minHeight: 0, fontSize: 16, color: '#b03434', cursor: 'pointer' }}>✕</button>
+        {sugerencias.length > 0 && (
+          <div style={{ flex: '1 0 100%', background: '#fff', border: '1px solid #d8cfb8', borderRadius: 10, overflowY: 'auto', maxHeight: 280, boxShadow: '0 4px 12px rgba(0,0,0,0.12)' }}>
+            {sugerencias.map(x => (
+              <button key={x.id} type="button"
+                onMouseDown={e => e.preventDefault()}
+                onClick={() => { setRow({ name: x.name }); setIntFocus(null) }}
+                style={{ display: 'flex', alignItems: 'center', gap: 10, width: '100%', textAlign: 'left', background: '#fff', border: 'none', borderBottom: '1px solid #f0eadb', borderRadius: 0, boxShadow: 'none', padding: '6px 8px', minHeight: 0, color: '#3b3b32', cursor: 'pointer' }}>
+                {miniatura(x, 44)}
+                <span style={{ display: 'flex', flexDirection: 'column', minWidth: 0 }}>
+                  <span style={{ fontWeight: 600, fontSize: 14, lineHeight: 1.2 }}>{x.name}</span>
+                  <small style={{ color: '#7a7060' }}>Stock {x.stock || 0}</small>
+                </span>
+              </button>
+            ))}
+          </div>
+        )}
+        {pista && <small style={{ flex: '1 0 100%', color: colorPista }}>{pista}</small>}
+        {(() => {
+          if (!r.name.trim() || (pl && normalizarBusqueda(pl.name) === normalizarBusqueda(r.name))) return null
+          const sig = siguienteNumeroPlanta(r.name, plants)
+          if (!sig || normalizarBusqueda(sig.siguiente) === normalizarBusqueda(r.name)) return null
+          return (
+            <button type="button" onClick={() => setRow({ name: sig.siguiente })}
+              style={{ flex: '1 0 100%', textAlign: 'left', background: '#eef5e6', border: '1px solid #b9d3a3', borderRadius: 8, padding: '6px 10px', minHeight: 0, boxShadow: 'none', color: '#3b3b32', cursor: 'pointer', fontSize: 13 }}>
+              🔢 Último: <strong>{sig.ultimo}</strong> → usar <strong>{sig.siguiente}</strong>
+            </button>
+          )
+        })()}
+      </div>
+    )
+  }
+  return (
+    <div>
+      {!intercambiosOk && (
+        <div style={{ background: '#fff8e1', border: '1px solid #e0c97a', borderRadius: 10, padding: 12 }}>
+          <strong>Falta crear las tablas de Intercambios</strong>
+          <p style={{ fontSize: 13, margin: '6px 0' }}>Se hace una sola vez: abre Supabase → SQL Editor, pega esto y toca Run. Después recarga la app.</p>
+          <pre style={{ fontSize: 11, whiteSpace: 'pre-wrap', background: '#fff', padding: 8, borderRadius: 8, border: '1px solid #eee', maxHeight: 220, overflow: 'auto' }}>{INT_SQL}</pre>
+          <button type="button" onClick={() => { if (navigator.clipboard) navigator.clipboard.writeText(INT_SQL).then(() => alert('SQL copiado.')) }}>📋 Copiar SQL</button>
+        </div>
+      )}
+      {intercambiosOk && (
+        <>
+          <button type="button" className="save-note-btn-inline" onClick={abrirNuevoIntercambio} style={{ marginBottom: 8 }}>➕ Nuevo intercambio</button>
+          <input className="order-search" placeholder="🔍 Folio, persona o planta…" value={intSearch} onChange={e => setIntSearch(e.target.value)} style={{ width: '100%', boxSizing: 'border-box', marginBottom: 8 }} />
+          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 10 }}>
+            {chip('all', 'Todos')}
+            {chip('cuarentena', `🌱 En cuarentena (${cuenta('cuarentena')})`)}
+            {chip('establecida', `✅ Establecidas (${cuenta('establecida')})`)}
+            {chip('baja', `🥀 Bajas (${cuenta('baja')})`)}
+          </div>
+          {filtrados.length === 0 && <p className="status-msg">{intercambios.length === 0 ? 'Todavía no hay intercambios. Toca "Nuevo intercambio".' : 'No se encontraron intercambios.'}</p>}
+          {filtrados.map(i => {
+            const its = itemsDe(i)
+            const ent = its.filter(x => x.direccion === 'entregado')
+            const rec = its.filter(x => x.direccion === 'recibido')
+            const key = `int-${i.id}`
+            const abierto = openCards.has(key)
+            const resumen = Object.keys(INT_ESTADOS).map(e => ({ e, n: rec.filter(x => (x.estado || 'cuarentena') === e).length })).filter(x => x.n > 0).map(x => `${INT_ESTADOS[x.e].icon} ${x.n}`).join(' ')
+            return (
+              <div key={i.id} className="admin-item lote-group collapsible-card" data-open={abierto ? 'true' : 'false'}
+                style={{ width: '100%', maxWidth: '100%', minWidth: 0, overflow: 'hidden', boxSizing: 'border-box', background: '#FBF7EC', marginBottom: 8 }}>
+                <div className="admin-item-info" style={{ width: '100%' }}>
+                  <div className="card-title-row" onClick={() => toggleCard(key)} style={{ cursor: 'pointer' }}>
+                    <strong>{abierto ? '▾' : '▸'} 🔄 {folioInt(i)} — {i.contacto || 'Sin nombre'}</strong>
+                    <div style={{ fontSize: 12, color: '#7a7060' }}>{fechaDe(i)} · {ent.length} entregada{ent.length === 1 ? '' : 's'} · {rec.length} recibida{rec.length === 1 ? '' : 's'}{resumen ? ` · ${resumen}` : ''}</div>
+                  </div>
+                  {i.nota && <p style={{ margin: '8px 0 0', fontSize: 13, color: '#5a5040' }}>📝 {i.nota}</p>}
+                  <p className="attr-label" style={{ margin: '12px 0 4px' }}>📤 Lo que entregué</p>
+                  {ent.length === 0 ? <small style={{ color: '#7a7060' }}>— nada —</small> : ent.map(x => (
+                    <div key={x.id} style={{ display: 'flex', justifyContent: 'space-between', gap: 8, padding: '5px 0', borderBottom: '1px solid #eee' }}>
+                      <span>{x.plant_name}</span><span>× {x.quantity}</span>
+                    </div>
+                  ))}
+                  <p className="attr-label" style={{ margin: '12px 0 4px' }}>📥 Lo que recibí</p>
+                  {rec.length === 0 ? <small style={{ color: '#7a7060' }}>— nada —</small> : rec.map(x => {
+                    const est = INT_ESTADOS[x.estado] || INT_ESTADOS.cuarentena
+                    return (
+                      <div key={x.id} style={{ padding: '6px 0', borderBottom: '1px solid #eee' }}>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }}><span>{x.plant_name}</span><span>× {x.quantity}</span></div>
+                        <select value={x.estado || 'cuarentena'} onChange={e => cambiarEstadoIntercambio(x, e.target.value)}
+                          style={{ marginTop: 4, width: '100%', boxSizing: 'border-box', background: est.bg, color: est.color, fontWeight: 700, border: `1px solid ${est.color}`, borderRadius: 8, padding: 6 }}>
+                          {Object.entries(INT_ESTADOS).map(([k, v]) => <option key={k} value={k}>{v.icon} {v.label}</option>)}
+                        </select>
+                        {x.estado_fecha && <small style={{ color: '#7a7060' }}>{est.corto} desde {new Date(x.estado_fecha).toLocaleDateString()}</small>}
+                      </div>
+                    )
+                  })}
+                  <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 10 }}>
+                    <button type="button" onClick={() => abrirEditarIntercambio(i)} style={{ background: '#fff', color: '#4a5d3a', border: '1px solid #4a5d3a' }}>✏️ Editar intercambio</button>
+                    <button type="button" onClick={() => eliminarIntercambio(i)} style={{ background: '#fff', color: '#b03434', border: '1px solid #b03434' }}>🗑️ Eliminar intercambio</button>
+                  </div>
+                </div>
+              </div>
+            )
+          })}
+        </>
+      )}
+
+      {intPicker && createPortal(
+        (() => {
+          const lista = plants
+            .filter(x => coincideBusqueda(x.name, intPicker.term))
+            .sort(compararPlantasNumeradas)
+          const elegir = x => {
+            const { lado, idx } = intPicker
+            setIntForm(f => ({ ...f, [lado]: f[lado].map((q, j) => (j === idx ? { ...q, name: x.name } : q)) }))
+            setIntPicker(null)
+          }
+          return (
+            <div className="admin-sheet-overlay" onClick={() => setIntPicker(null)}
+              style={{ position: 'fixed', inset: 0, zIndex: 3100, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+              <div className="free-note-modal" onClick={e => e.stopPropagation()} style={{ maxWidth: 520, width: '100%', height: '88vh', display: 'flex', flexDirection: 'column' }}>
+                <div className="free-note-modal-header">
+                  <h4>🖼️ Elegir planta ({lista.length})</h4>
+                  <button type="button" className="modal-close-btn" onClick={() => setIntPicker(null)}>✕</button>
+                </div>
+                <input autoFocus className="order-search" placeholder="🔍 Buscar por nombre…" value={intPicker.term}
+                  onChange={e => setIntPicker(v => ({ ...v, term: e.target.value }))}
+                  style={{ width: '100%', maxWidth: 'none', boxSizing: 'border-box', marginBottom: 8 }} />
+                <div style={{ overflowY: 'auto', flex: 1, display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(104px, 1fr))', gap: 8, alignContent: 'start', paddingBottom: 8 }}>
+                  {lista.length === 0 && <p className="status-msg" style={{ gridColumn: '1 / -1' }}>No se encontraron plantas.</p>}
+                  {lista.slice(0, 150).map(x => (
+                    <button key={x.id} type="button" onClick={() => elegir(x)}
+                      style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 4, padding: 6, background: '#fff', border: '1px solid #E8DFC8', borderRadius: 10, boxShadow: 'none', minHeight: 0, color: '#3b3b32', cursor: 'pointer' }}>
+                      {x.image_url
+                        ? <img src={x.image_url} alt="" loading="lazy" style={{ width: '100%', aspectRatio: '1', objectFit: 'cover', borderRadius: 8 }} />
+                        : <div style={{ width: '100%', aspectRatio: '1', borderRadius: 8, border: '1px dashed #ccc', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 26, color: '#bbb' }}>🌱</div>}
+                      <span style={{ fontSize: 12, fontWeight: 600, lineHeight: 1.15, textAlign: 'center', display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}>{x.name}</span>
+                      <small style={{ color: '#7a7060' }}>Stock {x.stock || 0}</small>
+                    </button>
+                  ))}
+                  {lista.length > 150 && <p className="status-msg" style={{ gridColumn: '1 / -1' }}>Mostrando 150. Escribe para acotar la búsqueda.</p>}
+                </div>
+              </div>
+            </div>
+          )
+        })(),
+        document.body
+      )}
+
+      {intFormOpen && createPortal(
+        <div className="admin-sheet-overlay" onClick={() => setIntFormOpen(false)}
+          style={{ position: 'fixed', inset: 0, zIndex: 3000, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+          <div className="free-note-modal" onClick={e => e.stopPropagation()} style={{ maxWidth: 480, width: '100%', maxHeight: '90vh', overflowY: 'auto' }}>
+            <div className="free-note-modal-header">
+              <h4>{intForm.id ? '✏️ Editar intercambio' : '🔄 Nuevo intercambio'}</h4>
+              <button type="button" className="modal-close-btn" onClick={() => setIntFormOpen(false)}>✕</button>
+            </div>
+            <datalist id="int-plantas">{plants.map(pl => <option key={pl.id} value={pl.name} />)}</datalist>
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 6 }}>
+              {(() => {
+                const conocidos = [...new Set([
+                  ...lotes.map(l => l.proveedor),
+                  ...plants.map(p => p.proveedor),
+                  ...intercambios.map(i => i.contacto),
+                  ...ventaLotes.map(l => l.cliente),
+                ].map(n => String(n || '').trim()).filter(Boolean))]
+                const escritoC = intForm.contacto.trim()
+                const sugC = intFocus === 'contacto'
+                  ? conocidos.filter(n => normalizarBusqueda(n) !== normalizarBusqueda(escritoC) && (!escritoC || coincideBusqueda(n, escritoC))).sort((a, b) => a.localeCompare(b)).slice(0, 30)
+                  : []
+                return (
+                  <div style={{ flex: '1 1 180px', minWidth: 0, position: 'relative' }}>
+                    <input placeholder="Persona o contacto" value={intForm.contacto}
+                      onChange={e => setIntForm(f => ({ ...f, contacto: e.target.value }))}
+                      onFocus={() => setIntFocus('contacto')}
+                      onBlur={() => setTimeout(() => setIntFocus(f => (f === 'contacto' ? null : f)), 200)}
+                      style={{ width: '100%', minWidth: 0, boxSizing: 'border-box' }} />
+                    {sugC.length > 0 && (
+                      <div style={{ position: 'absolute', left: 0, right: 0, top: '100%', zIndex: 5, background: '#fff', border: '1px solid #d8cfb8', borderRadius: 10, overflowY: 'auto', maxHeight: 220, boxShadow: '0 4px 12px rgba(0,0,0,0.12)' }}>
+                        {sugC.map(n => (
+                          <button key={n} type="button"
+                            onMouseDown={e => e.preventDefault()}
+                            onClick={() => { setIntForm(f => ({ ...f, contacto: n })); setIntFocus(null) }}
+                            style={{ display: 'block', width: '100%', textAlign: 'left', background: '#fff', border: 'none', borderBottom: '1px solid #f0eadb', borderRadius: 0, boxShadow: 'none', padding: '8px 10px', minHeight: 0, color: '#3b3b32', cursor: 'pointer', fontSize: 14 }}>
+                            🚚 {n}
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )
+              })()}
+              <input type="date" value={intForm.fecha} onChange={e => setIntForm(f => ({ ...f, fecha: e.target.value }))} style={{ flex: '0 1 150px', boxSizing: 'border-box' }} />
+            </div>
+            <input placeholder="Nota (opcional)" value={intForm.nota} onChange={e => setIntForm(f => ({ ...f, nota: e.target.value }))} style={{ width: '100%', boxSizing: 'border-box', marginBottom: 6 }} />
+
+            <p style={{ margin: '12px 2px 6px', fontSize: 13, fontWeight: 700, color: '#5B4636' }}>📤 Lo que entregué <span style={{ fontWeight: 400, color: '#7a7060' }}>(sale del stock)</span></p>
+            {intForm.entregados.map((r, idx) => lineaForm('entregados', r, idx))}
+            <button type="button" onClick={() => setIntForm(f => ({ ...f, entregados: [...f.entregados, { name: '', qty: 1 }] }))} style={{ padding: '6px 12px', fontSize: 13, minHeight: 0 }}>➕ Agregar planta</button>
+
+            <p style={{ margin: '16px 2px 6px', fontSize: 13, fontWeight: 700, color: '#5B4636' }}>📥 Lo que recibí <span style={{ fontWeight: 400, color: '#7a7060' }}>(entra en cuarentena)</span></p>
+            {intForm.recibidos.map((r, idx) => lineaForm('recibidos', r, idx))}
+            <button type="button" onClick={() => setIntForm(f => ({ ...f, recibidos: [...f.recibidos, { name: '', qty: 1 }] }))} style={{ padding: '6px 12px', fontSize: 13, minHeight: 0 }}>➕ Agregar planta</button>
+
+            <div style={{ display: 'flex', gap: 8, marginTop: 16 }}>
+              <button type="button" onClick={() => setIntFormOpen(false)}>Cancelar</button>
+              <button type="button" className="save-note-btn-inline" disabled={intSaving} onClick={guardarIntercambio} style={{ flex: 1 }}>{intSaving ? 'Guardando…' : (intForm.id ? '💾 Guardar cambios' : '💾 Guardar intercambio')}</button>
+            </div>
+          </div>
+        </div>,
+        document.body
+      )}
+    </div>
+  )
+}
