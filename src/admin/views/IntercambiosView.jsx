@@ -6,7 +6,7 @@ import { compararPlantasNumeradas, siguienteNumeroPlanta } from '../utils/planta
 export default function IntercambiosView(props) {
   const {
     abrirEditarIntercambio, abrirNuevoIntercambio, cambiarEstadoIntercambio,
-    eliminarIntercambio, guardarIntercambio, intEstadoFilter, intFocus, intForm, intFormOpen,
+    categories, crearCategoriaParaIntercambio, eliminarIntercambio, guardarIntercambio, intEstadoFilter, intFocus, intForm, intFormOpen,
     intPicker, intSaving, intSearch, intercambioItems, intercambios, intercambiosOk, lotes,
     openCards, plants, resolverPlantaFila, setIntEstadoFilter, setIntFocus, setIntForm,
     setIntFormOpen, setIntPicker, setIntSearch, toggleCard, ventaLotes,
@@ -89,6 +89,17 @@ export default function IntercambiosView(props) {
           </div>
         )}
         {pista && <small style={{ flex: '1 0 100%', color: colorPista }}>{pista}</small>}
+        {lado === 'recibidos' && !pl && r.name.trim() && (
+          <div style={{ flex: '1 0 100%', display: 'flex', gap: 6, alignItems: 'center' }}>
+            <select value={r.category_id || ''} onChange={e => setRow({ category_id: e.target.value })} aria-label="Categoría de la planta nueva"
+              style={{ flex: '1 1 0', minWidth: 0, boxSizing: 'border-box', padding: '8px', borderRadius: 6 }}>
+              <option value="">Categoría (opcional)</option>
+              {categories.map(c => <option key={c.id} value={c.id}>{c.emoji ? `${c.emoji} ` : ''}{c.name}</option>)}
+            </select>
+            <button type="button" onClick={() => crearCategoriaParaIntercambio(lado, idx)}
+              style={{ flexShrink: 0, padding: '8px 10px', fontSize: 13, minHeight: 0, borderRadius: 6, cursor: 'pointer' }}>➕ Nueva</button>
+          </div>
+        )}
         {(() => {
           if (!r.name.trim() || (pl && normalizarBusqueda(pl.name) === normalizarBusqueda(r.name))) return null
           const sig = siguienteNumeroPlanta(r.name, plants)
