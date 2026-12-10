@@ -2578,7 +2578,8 @@ function Admin() {
     if (!inter) { alert('No se encontró el intercambio.'); return }
     const contacto = intForm.contacto.trim()
     if (!contacto) { alert('Escribe el nombre de la persona o contacto.'); return }
-    const armar = r => ({ itemId: r.itemId || null, name: r.name.trim(), qty: Math.floor(Number(r.qty) || 0), planta: resolverPlantaFila(r), file: r.file || null })
+    if (intForm.entregados.concat(intForm.recibidos).some(r => r.file && !r.name.trim())) { alert('Hay una foto sin nombre. Escribe el nombre de la planta en esa fila (o quítala con la ✕); si no, no se guardaría.'); return }
+    const armar = r => ({ itemId: r.itemId || null, name: r.name.trim(), qty: Math.floor(Number(r.qty) || 0), planta: resolverPlantaFila(r), file: r.file || null, categoria: r.category_id || null })
     const entregados = intForm.entregados.filter(r => r.name.trim()).map(armar)
     const recibidos = intForm.recibidos.filter(r => r.name.trim()).map(armar)
     if (entregados.length === 0 && recibidos.length === 0) { alert('Deja al menos una planta en el intercambio.'); return }
@@ -2604,9 +2605,9 @@ function Admin() {
       const { error: e0 } = await supabase.from('intercambios').update({ fecha: intForm.fecha || hoyISO(), contacto, nota: intForm.nota.trim() || null }).eq('id', inter.id)
       if (e0) throw new Error(e0.message)
       const creadas = new Map() // plantas nuevas creadas en esta edición (aún no están en la lista cargada)
-      const crearPlanta = async (nombre, archivo) => {
+      const crearPlanta = async (nombre, archivo, categoriaId) => {
         const fotoUrl = archivo ? await uploadImage(archivo) : null
-        const { data: nueva, error: e3 } = await supabase.from('plants').insert({ name: nombre, category_id: null, price: 0, stock: 0, image_url: fotoUrl, active: false, flagged: false }).select().single()
+        const { data: nueva, error: e3 } = await supabase.from('plants').insert({ name: nombre, category_id: categoriaId || null, price: 0, stock: 0, image_url: fotoUrl, active: false, flagged: false }).select().single()
         if (e3 || !nueva) throw new Error(`No se pudo crear "${nombre}": ${e3 ? e3.message : ''}`)
         creadas.set(String(nueva.id), nueva)
         return nueva
@@ -2616,7 +2617,7 @@ function Admin() {
       for (const [dir, lista] of [['entregado', entregados], ['recibido', recibidos]]) {
         for (const r of lista) {
           let pl = r.planta
-          if (!pl) pl = await crearPlanta(r.name, r.file) // solo pasa en "recibí": planta nueva, oculta y con stock 0
+          if (!pl) pl = await crearPlanta(r.name, r.file, r.categoria) // solo pasa en "recibí": planta nueva, oculta y con stock 0
           if (r.itemId && oldPorId.has(r.itemId)) {
             mantenidos.add(r.itemId)
             const antes = oldPorId.get(r.itemId)
@@ -2665,7 +2666,8 @@ function Admin() {
     if (intForm.id) return editarIntercambio()
     const contacto = intForm.contacto.trim()
     if (!contacto) { alert('Escribe el nombre de la persona o contacto.'); return }
-    const armar = r => ({ name: r.name.trim(), qty: Math.floor(Number(r.qty) || 0), planta: plantPorNombre(r.name), file: r.file || null })
+    if (intForm.entregados.concat(intForm.recibidos).some(r => r.file && !r.name.trim())) { alert('Hay una foto sin nombre. Escribe el nombre de la planta en esa fila (o quítala con la ✕); si no, no se guardaría.'); return }
+    const armar = r => ({ name: r.name.trim(), qty: Math.floor(Number(r.qty) || 0), planta: plantPorNombre(r.name), file: r.file || null, categoria: r.category_id || null })
     const entregados = intForm.entregados.filter(r => r.name.trim()).map(armar)
     const recibidos = intForm.recibidos.filter(r => r.name.trim()).map(armar)
     if (entregados.length === 0 && recibidos.length === 0) { alert('Agrega al menos una planta.'); return }
@@ -2689,7 +2691,7 @@ function Admin() {
         let pl = r.planta
         if (!pl) { // planta nueva: se crea oculta y con stock 0
           const fotoUrl = r.file ? await uploadImage(r.file) : null
-          const { data: nueva, error: e3 } = await supabase.from('plants').insert({ name: r.name, category_id: null, price: 0, stock: 0, image_url: fotoUrl, active: false, flagged: false }).select().single()
+          const { data: nueva, error: e3 } = await supabase.from('plants').insert({ name: r.name, category_id: r.categoria || null, price: 0, stock: 0, image_url: fotoUrl, active: false, flagged: false }).select().single()
           if (e3 || !nueva) throw new Error(`No se pudo crear "${r.name}": ${e3 ? e3.message : ''}`)
           pl = nueva
         }
@@ -3448,6 +3450,19 @@ function Admin() {
     setInlineNewCategoryName('')
     setInlineNewCategoryEmoji('🌿')
     loadData()
+  }
+
+  // Crea una categoría desde el formulario de Intercambios y la deja elegida en esa fila
+  async function crearCategoriaParaIntercambio(lado, idx) {
+    const nombre = (prompt('Nombre de la nueva categoría:') || '').trim()
+    if (!nombre) return
+    const elegir = id => setIntForm(f => ({ ...f, [lado]: f[lado].map((x, j) => (j === idx ? { ...x, category_id: String(id) } : x)) }))
+    const existente = categories.find(c => normalizarBusqueda(c.name) === normalizarBusqueda(nombre))
+    if (existente) { elegir(existente.id); alert(`Ya existía la categoría "${existente.name}"; la dejé elegida.`); return }
+    const { data, error } = await supabase.from('categories').insert({ name: nombre, emoji: '🌿' }).select().single()
+    if (error || !data) { alert('Error al crear la categoría: ' + (error ? error.message : '')); return }
+    setCategories(prev => [...prev, data].sort((a, b) => String(a.name).localeCompare(String(b.name))))
+    elegir(data.id)
   }
 
   // ---------- Papelera de plantas ----------
@@ -5395,7 +5410,7 @@ function Admin() {
 
               {!loading && view === 'intercambios' && <IntercambiosView {...{
                 abrirEditarIntercambio, abrirNuevoIntercambio, cambiarEstadoIntercambio, eliminarIntercambio,
-                guardarIntercambio, intEstadoFilter, intFocus, intForm, intFormOpen, intPicker, intSaving,
+                categories, crearCategoriaParaIntercambio, guardarIntercambio, intEstadoFilter, intFocus, intForm, intFormOpen, intPicker, intSaving,
                 intSearch, intercambioItems, intercambios, intercambiosOk, lotes, openCards, plants,
                 resolverPlantaFila, setIntEstadoFilter, setIntFocus, setIntForm, setIntFormOpen, setIntPicker,
                 setIntSearch, toggleCard, ventaLotes,
