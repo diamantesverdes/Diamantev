@@ -7,7 +7,7 @@ import { faltaInfo, plantasPosiblementeRepetidas } from '../utils/plantas'
 import { formatBlockDate, money } from '../utils/formato'
 import { invCompraFields } from '../utils/datos'
 import { localDateISO } from '../utils/fechas'
-import { loteProration, renderMoneyCard } from '../utils/ventas'
+import { loteProration } from '../utils/ventas'
 import { traerSeguimientoSemillas } from '../utils/semillas'
 
 export default function PlantModal(props) {
@@ -94,36 +94,27 @@ export default function PlantModal(props) {
       const cuadreSalidas = cuadreVentasWeb + cuadreSalidasManuales
       const cuadreDeberian = cuadreCompradas + cuadreHijos - cuadreSalidas - sembradasTotal - perdidasTotal
       const cuadreStock = Number(p.stock) || 0
-      // Recuperación de la compra: separa lo que es del negocio de lo sembrado en tu jardín
+      // Resumen de la compra (así lo calcula la dueña): vendido + lo que queda a precio de venta − compra, más las sembradas a costo
       const qtyCompradaP = comprasConTotal.reduce((sum, c) => sum + (Number(c.quantity) || 0), 0)
       const costoUnitP = qtyCompradaP > 0 ? compradoP / qtyCompradaP : 0
-      const costoJardinP = costoUnitP * sembradasTotal
-      const costoNegocioP = compradoP - costoJardinP
       const unidadesVendidasP = ventasDeEstaPlanta.reduce((sum, v) => sum + (Number(v.cantidad) || 0), 0)
       const precioPromP = unidadesVendidasP > 0 ? vendidoP / unidadesVendidasP : 0
-      const faltaVendidoP = costoNegocioP - vendidoP
-      const faltaCobradoP = costoNegocioP - cobradoP
-      const gananciaPotencialP = vendidoP + cuadreStock * precioPromP - costoNegocioP
-      const recuperacionExtra = (
-        <div style={{ fontSize: 13, color: '#5B4636', lineHeight: 1.6, marginTop: 6 }}>
-          <div>📦 Compradas {qtyCompradaP} · vendidas {unidadesVendidasP} · sembradas {sembradasTotal} · perdidas {perdidasTotal} · <b>quedan {cuadreStock}</b></div>
-          <div>Costo por planta: <b>{money(costoUnitP)}</b></div>
-          <div style={{ marginTop: 4 }}>
-            <b>Solo el negocio</b> (sin las sembradas, costo {money(costoNegocioP)}):
-          </div>
-          {faltaVendidoP <= 0
-            ? <div style={{ color: '#2f6b3a', fontWeight: 700 }}>✅ Compra recuperada con lo vendido. Ganancia: {money(-faltaVendidoP)}</div>
-            : <div style={{ color: '#a33', fontWeight: 700 }}>Te faltan {money(faltaVendidoP)} por recuperar (con lo vendido)</div>}
-          {faltaCobradoP > 0 && <div style={{ color: '#8a6d3b' }}>Con lo ya cobrado te faltan {money(faltaCobradoP)}</div>}
-          {cuadreStock > 0 && precioPromP > 0 && (
-            <div>Si vendes las {cuadreStock} que quedan a {money(precioPromP)} promedio: ganancia final ≈ <b>{money(gananciaPotencialP)}</b></div>
-          )}
-          {sembradasTotal > 0 && (
-            <div style={{ marginTop: 4, color: '#7a7060' }}>
-              <b>Jardín incluido:</b> las {sembradasTotal} sembradas costaron {money(costoJardinP)}. Con todo, vendido − comprado = {money(vendidoP - compradoP)}.
-            </div>
-          )}
-          <div style={{ fontSize: 12, color: '#8a8a7a', marginTop: 4 }}>El "Pérdida" de arriba cuenta como pérdida lo sembrado y lo que aún tienes en stock.</div>
+      const precioStockP = Number(p.price) > 0 ? Number(p.price) : precioPromP
+      const valorStockP = cuadreStock * precioStockP
+      const gananciaCompraP = vendidoP + valorStockP - compradoP
+      const valorSembradasP = sembradasTotal * costoUnitP
+      const gananciaTotalP = gananciaCompraP + valorSembradasP
+      const filaResumen = { margin: '3px 0' }
+      const resumenCompra = (
+        <div style={{ background: '#faf6ea', border: '1px solid #d9c9a0', borderRadius: 14, padding: '12px 14px', margin: '10px 0', fontSize: 14, color: '#4a3a2a', lineHeight: 1.5 }}>
+          <div style={filaResumen}>🧾 <b>Compra:</b> {money(compradoP)} por {qtyCompradaP} u. <span style={{ color: '#7a7060' }}>({money(costoUnitP)} c/u)</span></div>
+          <div style={filaResumen}>💰 <b>Vendidas:</b> {unidadesVendidasP} u. = {money(vendidoP)} <span style={{ color: '#7a7060' }}>(cobrado {money(cobradoP)} · por cobrar {money(vendidoP - cobradoP)})</span></div>
+          <div style={filaResumen}>🌱 <b>Sembradas:</b> {sembradasTotal} · <b>Perdidas:</b> {perdidasTotal}</div>
+          <div style={filaResumen}>📦 <b>Quedan:</b> {cuadreStock} u. × {money(precioStockP)} = {money(valorStockP)}</div>
+          <div style={{ borderTop: '1px solid #d9c9a0', margin: '8px 0 4px' }} />
+          <div style={filaResumen}>Ganancia de la compra: <b style={{ color: gananciaCompraP >= 0 ? '#2f6b3a' : '#a33' }}>{money(gananciaCompraP)}</b> <span style={{ color: '#7a7060' }}>({money(vendidoP)} + {money(valorStockP)} − {money(compradoP)})</span></div>
+          {sembradasTotal > 0 && <div style={filaResumen}>+ Sembradas valoradas a costo: {sembradasTotal} × {money(costoUnitP)} = <b>{money(valorSembradasP)}</b></div>}
+          <div style={{ ...filaResumen, fontSize: 16 }}>✅ <b>Ganancia total: <span style={{ color: gananciaTotalP >= 0 ? '#2f6b3a' : '#a33' }}>{money(gananciaTotalP)}</span></b></div>
         </div>
       )
       // Panel "Compra e inventario" (datos leídos de la BD al abrir el modal)
@@ -712,7 +703,7 @@ export default function PlantModal(props) {
                       </div>
                     )
                   })}
-                  {comprasConTotal.length > 0 && renderMoneyCard({ vendido: vendidoP, cobrado: cobradoP, comprado: compradoP, extra: recuperacionExtra })}
+                  {comprasConTotal.length > 0 && resumenCompra}
                   {comprasConTotal.length === 0 ? (
                     <p className="historial-empty">Sin compras registradas.</p>
                   ) : (
@@ -790,7 +781,7 @@ export default function PlantModal(props) {
               {photoModalSection === 'ventas' && (
                 <div className="historial-block">
                   <h4>🛒 Ventas</h4>
-                  {ventasDeEstaPlanta.length > 0 && renderMoneyCard({ vendido: vendidoP, cobrado: cobradoP, comprado: compradoP, extra: recuperacionExtra })}
+                  {ventasDeEstaPlanta.length > 0 && resumenCompra}
                   {renderVentasConEstado(ventasDeEstaPlanta)}
                 </div>
               )}
