@@ -94,6 +94,38 @@ export default function PlantModal(props) {
       const cuadreSalidas = cuadreVentasWeb + cuadreSalidasManuales
       const cuadreDeberian = cuadreCompradas + cuadreHijos - cuadreSalidas - sembradasTotal - perdidasTotal
       const cuadreStock = Number(p.stock) || 0
+      // Recuperación de la compra: separa lo que es del negocio de lo sembrado en tu jardín
+      const qtyCompradaP = comprasConTotal.reduce((sum, c) => sum + (Number(c.quantity) || 0), 0)
+      const costoUnitP = qtyCompradaP > 0 ? compradoP / qtyCompradaP : 0
+      const costoJardinP = costoUnitP * sembradasTotal
+      const costoNegocioP = compradoP - costoJardinP
+      const unidadesVendidasP = ventasDeEstaPlanta.reduce((sum, v) => sum + (Number(v.cantidad) || 0), 0)
+      const precioPromP = unidadesVendidasP > 0 ? vendidoP / unidadesVendidasP : 0
+      const faltaVendidoP = costoNegocioP - vendidoP
+      const faltaCobradoP = costoNegocioP - cobradoP
+      const gananciaPotencialP = vendidoP + cuadreStock * precioPromP - costoNegocioP
+      const recuperacionExtra = (
+        <div style={{ fontSize: 13, color: '#5B4636', lineHeight: 1.6, marginTop: 6 }}>
+          <div>📦 Compradas {qtyCompradaP} · vendidas {unidadesVendidasP} · sembradas {sembradasTotal} · perdidas {perdidasTotal} · <b>quedan {cuadreStock}</b></div>
+          <div>Costo por planta: <b>{money(costoUnitP)}</b></div>
+          <div style={{ marginTop: 4 }}>
+            <b>Solo el negocio</b> (sin las sembradas, costo {money(costoNegocioP)}):
+          </div>
+          {faltaVendidoP <= 0
+            ? <div style={{ color: '#2f6b3a', fontWeight: 700 }}>✅ Compra recuperada con lo vendido. Ganancia: {money(-faltaVendidoP)}</div>
+            : <div style={{ color: '#a33', fontWeight: 700 }}>Te faltan {money(faltaVendidoP)} por recuperar (con lo vendido)</div>}
+          {faltaCobradoP > 0 && <div style={{ color: '#8a6d3b' }}>Con lo ya cobrado te faltan {money(faltaCobradoP)}</div>}
+          {cuadreStock > 0 && precioPromP > 0 && (
+            <div>Si vendes las {cuadreStock} que quedan a {money(precioPromP)} promedio: ganancia final ≈ <b>{money(gananciaPotencialP)}</b></div>
+          )}
+          {sembradasTotal > 0 && (
+            <div style={{ marginTop: 4, color: '#7a7060' }}>
+              <b>Jardín incluido:</b> las {sembradasTotal} sembradas costaron {money(costoJardinP)}. Con todo, vendido − comprado = {money(vendidoP - compradoP)}.
+            </div>
+          )}
+          <div style={{ fontSize: 12, color: '#8a8a7a', marginTop: 4 }}>El "Pérdida" de arriba cuenta como pérdida lo sembrado y lo que aún tienes en stock.</div>
+        </div>
+      )
       // Panel "Compra e inventario" (datos leídos de la BD al abrir el modal)
       const inv = plantInv && plantInv.plantId === p.id ? plantInv : null
       const invDraft = plantInvDraft && plantInvDraft.plantId === p.id ? plantInvDraft : null
@@ -680,7 +712,7 @@ export default function PlantModal(props) {
                       </div>
                     )
                   })}
-                  {comprasConTotal.length > 0 && renderMoneyCard({ vendido: vendidoP, cobrado: cobradoP, comprado: compradoP, extra: <div style={{ fontSize: 12, color: '#8a8a7a' }}>La ganancia no descuenta lo que todavía tienes en stock.</div> })}
+                  {comprasConTotal.length > 0 && renderMoneyCard({ vendido: vendidoP, cobrado: cobradoP, comprado: compradoP, extra: recuperacionExtra })}
                   {comprasConTotal.length === 0 ? (
                     <p className="historial-empty">Sin compras registradas.</p>
                   ) : (
@@ -758,7 +790,7 @@ export default function PlantModal(props) {
               {photoModalSection === 'ventas' && (
                 <div className="historial-block">
                   <h4>🛒 Ventas</h4>
-                  {ventasDeEstaPlanta.length > 0 && renderMoneyCard({ vendido: vendidoP, cobrado: cobradoP, comprado: compradoP, extra: <div style={{ fontSize: 12, color: '#8a8a7a' }}>La ganancia no descuenta lo que todavía tienes en stock.</div> })}
+                  {ventasDeEstaPlanta.length > 0 && renderMoneyCard({ vendido: vendidoP, cobrado: cobradoP, comprado: compradoP, extra: recuperacionExtra })}
                   {renderVentasConEstado(ventasDeEstaPlanta)}
                 </div>
               )}
