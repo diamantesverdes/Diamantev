@@ -7,6 +7,7 @@ import { coincideBusqueda } from '../utils/busqueda'
 import { dateToInputValue, localDateISO } from '../utils/fechas'
 import { formatBlockDate } from '../utils/formato'
 import { loteProration, statusPastelBg } from '../utils/ventas'
+import { repartoPorCompra, dinero } from '../utils/ganancia'
 import { pagadoDe, recibidoDe } from '../utils/estados'
 import { uploadImage } from '../utils/imagenes'
 
@@ -42,7 +43,11 @@ export default function IngresosView(props) {
     shareLoteNote, shareSbNote, sharingNotes, startEditSbNoteBlock, toggleCard,
     toggleCompraFlag, toggleSeedBatchEnVenta, updateCompraAnticipo, updateCompraField,
     updateFacturaField, updateFacturaItem, updateSeedBatchField,
+    orders, decrementos, ventaLotes, stockLog,
   } = props
+
+  // Ganancia estimada por compra (ventas y siembras se descuentan de la compra más vieja primero)
+  const reparto = repartoPorCompra({ compras, lotes, plants, orders: orders || [], decrementos: decrementos || [], ventaLotes: ventaLotes || [], stockLog: stockLog || [] })
 
   function compraCategoryId(c) {
     if (c.new_plant_category) return c.new_plant_category
@@ -618,6 +623,55 @@ await handleAutoFillFromImage(file);
                     </tfoot>
                   </table>
                 </div>
+
+                {!/^Jardín propio/.test(lote.nota || '') && (() => {
+                  const filas = lineasConProrrateo.map(c => ({ c, r: reparto[c.id] })).filter(f => f.r)
+                  if (filas.length === 0) return null
+                  const tot = filas.reduce((a, f) => ({
+                    cantidad: a.cantidad + f.r.cantidad, vendidas: a.vendidas + f.r.vendidas, sembradas: a.sembradas + f.r.sembradas,
+                    quedan: a.quedan + f.r.quedan, costo: a.costo + f.r.costo, ingresos: a.ingresos + f.r.ingresos, ganancia: a.ganancia + f.r.ganancia,
+                  }), { cantidad: 0, vendidas: 0, sembradas: 0, quedan: 0, costo: 0, ingresos: 0, ganancia: 0 })
+                  const th = { padding: '3px 4px', border: '1px solid #ddd', whiteSpace: 'nowrap' }
+                  const td = { padding: '3px 4px', border: '1px solid #ddd', textAlign: 'right', whiteSpace: 'nowrap' }
+                  const colorG = g => (g >= 0 ? '#2f6b3a' : '#a33')
+                  return (
+                    <div style={{ marginTop: 10 }}>
+                      <strong style={{ fontSize: 13 }}>📊 Ganancia de esta compra <span style={{ fontWeight: 400, color: '#7a7060' }}>(estimado)</span></strong>
+                      <div style={{ width: '100%', overflowX: 'auto', WebkitOverflowScrolling: 'touch', marginTop: 4, borderRadius: 8, border: '1px solid #ddd' }}>
+                        <table style={{ borderCollapse: 'collapse', width: '100%', minWidth: 420, fontSize: 11 }}>
+                          <thead>
+                            <tr style={{ background: '#f3ecdd' }}>
+                              <th style={{ ...th, whiteSpace: 'normal', textAlign: 'left' }}>Planta</th>
+                              <th style={th}>Comp.</th><th style={th}>Vend.</th><th style={th}>Semb.</th><th style={th}>Quedan</th>
+                              <th style={th}>Comprado</th><th style={th}>Vendido</th><th style={th}>Ganancia</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {filas.map(({ c, r }) => (
+                              <tr key={c.id}>
+                                <td style={{ ...td, textAlign: 'left', whiteSpace: 'normal', wordBreak: 'break-word', maxWidth: 90 }}>{compraNombre(c)}</td>
+                                <td style={td}>{r.cantidad}</td><td style={td}>{r.vendidas}</td><td style={td}>{r.sembradas}</td><td style={td}>{r.quedan}</td>
+                                <td style={td}>{dinero(r.costo)}</td><td style={td}>{dinero(r.ingresos)}</td>
+                                <td style={{ ...td, fontWeight: 700, color: colorG(r.ganancia) }}>{dinero(r.ganancia)}</td>
+                              </tr>
+                            ))}
+                          </tbody>
+                          <tfoot>
+                            <tr style={{ background: '#f3ecdd', fontWeight: 700 }}>
+                              <td style={{ ...td, textAlign: 'left' }}>Total</td>
+                              <td style={td}>{tot.cantidad}</td><td style={td}>{tot.vendidas}</td><td style={td}>{tot.sembradas}</td><td style={td}>{tot.quedan}</td>
+                              <td style={td}>{dinero(tot.costo)}</td><td style={td}>{dinero(tot.ingresos)}</td>
+                              <td style={{ ...td, color: colorG(tot.ganancia) }}>{dinero(tot.ganancia)}</td>
+                            </tr>
+                          </tfoot>
+                        </table>
+                      </div>
+                      <p style={{ fontSize: 11, color: '#8a8a7a', margin: '4px 0 0' }}>
+                        Ganancia = vendido + lo que queda al precio de venta − comprado + sembradas a costo. Las ventas y siembras se descuentan de la compra más vieja primero.
+                      </p>
+                    </div>
+                  )
+                })()}
 
                 <div className="admin-item-actions" style={{ marginTop: 8 }}>
                   {lineas.some(c => c.status === 'pedido') && (
