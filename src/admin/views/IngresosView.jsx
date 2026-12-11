@@ -643,7 +643,7 @@ await handleAutoFillFromImage(file);
                             <tr style={{ background: '#f3ecdd' }}>
                               <th style={{ ...th, whiteSpace: 'normal', textAlign: 'left' }}>Planta</th>
                               <th style={th}>Comp.</th><th style={th}>Vend.</th><th style={th}>Semb.</th><th style={th}>Quedan</th>
-                              <th style={th}>Comprado</th><th style={th}>Vendido</th><th style={th}>Ganancia</th>
+                              <th style={th}>Comprado</th><th style={th}>Vendido</th><th style={th}>Falta / Sobra</th><th style={th}>Ganancia</th>
                             </tr>
                           </thead>
                           <tbody>
@@ -652,6 +652,7 @@ await handleAutoFillFromImage(file);
                                 <td style={{ ...td, textAlign: 'left', whiteSpace: 'normal', wordBreak: 'break-word', maxWidth: 90 }}>{compraNombre(c)}</td>
                                 <td style={td}>{r.cantidad}</td><td style={td}>{r.vendidas}</td><td style={td}>{r.sembradas}</td><td style={td}>{r.quedan}</td>
                                 <td style={td}>{dinero(r.costo)}</td><td style={td}>{dinero(r.ingresos)}</td>
+                                <td style={{ ...td, fontWeight: 700, color: colorG(r.ingresos - r.costo) }}>{r.ingresos - r.costo >= 0 ? `sobra ${dinero(r.ingresos - r.costo)}` : `falta ${dinero(r.costo - r.ingresos)}`}</td>
                                 <td style={{ ...td, fontWeight: 700, color: colorG(r.ganancia) }}>{dinero(r.ganancia)}</td>
                               </tr>
                             ))}
@@ -661,13 +662,14 @@ await handleAutoFillFromImage(file);
                               <td style={{ ...td, textAlign: 'left' }}>Total</td>
                               <td style={td}>{tot.cantidad}</td><td style={td}>{tot.vendidas}</td><td style={td}>{tot.sembradas}</td><td style={td}>{tot.quedan}</td>
                               <td style={td}>{dinero(tot.costo)}</td><td style={td}>{dinero(tot.ingresos)}</td>
+                              <td style={{ ...td, color: colorG(tot.ingresos - tot.costo) }}>{tot.ingresos - tot.costo >= 0 ? `sobra ${dinero(tot.ingresos - tot.costo)}` : `falta ${dinero(tot.costo - tot.ingresos)}`}</td>
                               <td style={{ ...td, color: colorG(tot.ganancia) }}>{dinero(tot.ganancia)}</td>
                             </tr>
                           </tfoot>
                         </table>
                       </div>
                       <p style={{ fontSize: 11, color: '#8a8a7a', margin: '4px 0 0' }}>
-                        Ganancia = vendido + lo que queda al precio de venta − comprado + sembradas a costo. Las ventas y siembras se descuentan de la compra más vieja primero.
+                        Falta / Sobra = lo vendido − lo comprado, en dinero real (sin contar lo que queda ni lo sembrado). Ganancia = vendido + lo que queda al precio de venta − comprado + sembradas a costo. Las ventas y siembras se descuentan de la compra más vieja primero.
                       </p>
                     </div>
                   )
