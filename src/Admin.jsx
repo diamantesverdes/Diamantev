@@ -5466,7 +5466,7 @@ function Admin() {
                 setSbNoteEditText, setSbNoteModalOpen, shareLoteNote, shareSbNote, sharingNotes,
                 startEditSbNoteBlock, toggleCard, toggleCompraFlag, toggleSeedBatchEnVenta,
                 updateCompraAnticipo, updateCompraField, updateFacturaField, updateFacturaItem,
-                updateSeedBatchField,
+                updateSeedBatchField, orders, decrementos, ventaLotes, stockLog,
               }} />}
 
             </div>
