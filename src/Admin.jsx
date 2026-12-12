@@ -1373,9 +1373,9 @@ function Admin() {
     const lineas = decrementos.filter(d => d.lote_id === loteId)
     for (const d of lineas) {
       if (d.plant_id) {
-        const { data: current } = await supabase.from('plants').select('stock').eq('id', d.plant_id).single()
+        const { data: current } = await supabase.from('plants').select('stock, stock_disponible').eq('id', d.plant_id).single()
         if (current) {
-          await supabase.from('plants').update({ stock: current.stock + d.quantity }).eq('id', d.plant_id)
+          await supabase.from('plants').update({ stock: current.stock + d.quantity, stock_disponible: (current.stock_disponible ?? current.stock ?? 0) + d.quantity }).eq('id', d.plant_id)
         }
       }
     }
@@ -1399,9 +1399,9 @@ function Admin() {
     if (!yaCancelada) {
       for (const d of lineas) {
         if (d.plant_id) {
-          const { data: current } = await supabase.from('plants').select('stock').eq('id', d.plant_id).single()
+          const { data: current } = await supabase.from('plants').select('stock, stock_disponible').eq('id', d.plant_id).single()
           if (current) {
-            await supabase.from('plants').update({ stock: current.stock + d.quantity }).eq('id', d.plant_id)
+            await supabase.from('plants').update({ stock: current.stock + d.quantity, stock_disponible: (current.stock_disponible ?? current.stock ?? 0) + d.quantity }).eq('id', d.plant_id)
           }
         }
       }
