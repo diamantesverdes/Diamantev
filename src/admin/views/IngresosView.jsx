@@ -532,7 +532,18 @@ await handleAutoFillFromImage(file);
             <div key={lote.id} className="admin-item lote-group collapsible-card" data-open={(openCards.has(`cl-${lote.id}`) || editing) ? 'true' : 'false'} style={{ width: '100%', maxWidth: '100%', minWidth: 0, overflow: 'hidden', boxSizing: 'border-box', background: statusPastelBg(lineas, 'recibido') }}>
               <div className="admin-item-info" style={{ width: '100%', maxWidth: '100%', minWidth: 0, boxSizing: 'border-box' }}>
                 <div className="card-title-row" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
-                  <strong onClick={() => toggleCard(`cl-${lote.id}`)} style={{ flex: 1, minWidth: 0, cursor: 'pointer' }}>{(openCards.has(`cl-${lote.id}`) || editing) ? `▾ 🧺 Compra #${lote.numero}${lote.nota ? ` — ${lote.nota.replace(/^Jardín propio · /, '')}` : ''}` : `▸ 🧺 Compra #${lote.numero}${(lote.proveedor || lote.nota) ? ` — ${(lote.proveedor || lote.nota).replace(/^Jardín propio · /, '')}` : ''}`}</strong>
+                  <strong onClick={() => toggleCard(`cl-${lote.id}`)} style={{ flex: 1, minWidth: 0, cursor: 'pointer' }}>{(() => {
+                    const abiertaC = openCards.has(`cl-${lote.id}`) || editing
+                    const titulo = abiertaC
+                      ? `🧺 Compra #${lote.numero}${lote.nota ? ` — ${lote.nota.replace(/^Jardín propio · /, '')}` : ''}`
+                      : `🧺 Compra #${lote.numero}${(lote.proveedor || lote.nota) ? ` — ${(lote.proveedor || lote.nota).replace(/^Jardín propio · /, '')}` : ''}`
+                    return (
+                      <>
+                        <span style={{ display: 'inline-block', fontSize: 30, lineHeight: 1, minWidth: 34, marginRight: 6, verticalAlign: 'middle', color: '#4f6b3a' }}>{abiertaC ? '▾' : '▸'}</span>
+                        {titulo}
+                      </>
+                    )
+                  })()}</strong>
                   <button type="button" onClick={() => editing ? finishEditingLote(lote, lineasConProrrateo) : setEditingLoteId(lote.id)}>
                     {editing ? '✅ Listo' : '✏️ Editar'}
                   </button>
@@ -635,8 +646,8 @@ await handleAutoFillFromImage(file);
                   const td = { padding: '3px 4px', border: '1px solid #ddd', textAlign: 'right', whiteSpace: 'nowrap' }
                   const colorG = g => (g >= 0 ? '#2f6b3a' : '#a33')
                   return (
-                    <div style={{ marginTop: 10 }}>
-                      <strong style={{ fontSize: 13 }}>📊 Ganancia de esta compra <span style={{ fontWeight: 400, color: '#7a7060' }}>(estimado)</span></strong>
+                    <details style={{ marginTop: 10 }}>
+                      <summary style={{ cursor: 'pointer', fontSize: 15, fontWeight: 700, padding: '8px 0' }}>📊 Ganancia de esta compra <span style={{ fontWeight: 400, color: '#7a7060' }}>(estimado)</span></summary>
                       <div style={{ width: '100%', overflowX: 'auto', WebkitOverflowScrolling: 'touch', marginTop: 4, borderRadius: 8, border: '1px solid #ddd' }}>
                         <table style={{ borderCollapse: 'collapse', width: '100%', minWidth: 420, fontSize: 11 }}>
                           <thead>
@@ -671,7 +682,7 @@ await handleAutoFillFromImage(file);
                       <p style={{ fontSize: 11, color: '#8a8a7a', margin: '4px 0 0' }}>
                         Falta / Sobra = lo vendido − lo comprado, en dinero real (sin contar lo que queda ni lo sembrado). Ganancia = vendido + lo que queda al precio de venta − comprado + sembradas a costo. Las ventas y siembras se descuentan de la compra más vieja primero.
                       </p>
-                    </div>
+                    </details>
                   )
                 })()}
 
