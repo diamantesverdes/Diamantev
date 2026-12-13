@@ -521,7 +521,8 @@ await handleAutoFillFromImage(file);
             </div>
           )
         })()}
-        {lotes.map(lote => {
+        {/* Las compras de Jardín propio van primero, justo debajo de su carpeta */}
+        {[...lotes].sort((x, y) => Number(/^Jardín propio/.test(y.nota || '')) - Number(/^Jardín propio/.test(x.nota || ''))).map(lote => {
           const lineas = comprasByLote[lote.id] || []
           if (lineas.length === 0) return null
           if (/^Jardín propio/.test(lote.nota || '') && !(openCards.has('folder-jardin') || ingresosSearch || ingresosDate || ingresosCategoria !== 'all' || ingresosStatus !== 'all')) return null
@@ -529,7 +530,7 @@ await handleAutoFillFromImage(file);
           const editing = editingLoteId === lote.id
           const loteDraft = loteDrafts[lote.id] || {}
           return (
-            <div key={lote.id} className="admin-item lote-group collapsible-card" data-open={(openCards.has(`cl-${lote.id}`) || editing) ? 'true' : 'false'} style={{ width: '100%', maxWidth: '100%', minWidth: 0, overflow: 'hidden', boxSizing: 'border-box', background: statusPastelBg(lineas, 'recibido') }}>
+            <div key={lote.id} className="admin-item lote-group collapsible-card" data-open={(openCards.has(`cl-${lote.id}`) || editing) ? 'true' : 'false'} style={{ width: '100%', maxWidth: '100%', minWidth: 0, overflow: 'hidden', boxSizing: 'border-box', background: statusPastelBg(lineas, 'recibido'), ...(/^Jardín propio/.test(lote.nota || '') ? { width: 'auto', marginLeft: 16, borderLeft: '4px solid #9CCB92' } : {}) }}>
               <div className="admin-item-info" style={{ width: '100%', maxWidth: '100%', minWidth: 0, boxSizing: 'border-box' }}>
                 <div className="card-title-row" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
                   <strong onClick={() => toggleCard(`cl-${lote.id}`)} style={{ flex: 1, minWidth: 0, cursor: 'pointer' }}>{(() => {
