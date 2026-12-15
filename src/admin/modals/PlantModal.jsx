@@ -92,7 +92,10 @@ export default function PlantModal(props) {
         .filter(d => d.plant_id === p.id && ventaLotes.find(vl => vl.id === d.lote_id)?.status !== 'cancelada')
         .reduce((sum, d) => sum + (Number(d.quantity) || 0), 0)
       const cuadreSalidas = cuadreVentasWeb + cuadreSalidasManuales
-      const cuadreDeberian = cuadreCompradas + cuadreHijos - cuadreSalidas - sembradasTotal - perdidasTotal
+      // intercambios: lo recibido solo cuenta cuando está Establecida; lo entregado siempre sale
+      const cuadreIntRecibidas = intercambioItems.filter(x => String(x.plant_id) === String(p.id) && x.direccion === 'recibido' && x.estado === 'establecida').reduce((sum, x) => sum + (Number(x.quantity) || 0), 0)
+      const cuadreIntEntregadas = intercambioItems.filter(x => String(x.plant_id) === String(p.id) && x.direccion === 'entregado').reduce((sum, x) => sum + (Number(x.quantity) || 0), 0)
+      const cuadreDeberian = cuadreCompradas + cuadreHijos + cuadreIntRecibidas - cuadreSalidas - cuadreIntEntregadas - sembradasTotal - perdidasTotal
       const cuadreStock = Number(p.stock) || 0
       // Resumen de la compra (así lo calcula la dueña): vendido + lo que queda a precio de venta − compra, más las sembradas a costo
       const qtyCompradaP = comprasConTotal.reduce((sum, c) => sum + (Number(c.quantity) || 0), 0)
@@ -349,8 +352,8 @@ export default function PlantModal(props) {
                       </button>
                     </p>
                     <p style={{ fontSize: 12, margin: '8px 0 0', color: cuadreDeberian === cuadreStock ? '#2E6B47' : '#b06a00' }}>
-                      🧮 Compradas {cuadreCompradas}{cuadreHijos > 0 ? ` + hijos ${cuadreHijos}` : ''} − vendidas/salidas {cuadreSalidas} − sembradas {sembradasTotal} − perdidas {perdidasTotal} = deberían quedar {cuadreDeberian} · Stock guardado: {cuadreStock}
-                      {cuadreDeberian !== cuadreStock ? ' ⚠️ No coincide: revisa las compras y ventas de esta planta (o si está repetida con otro nombre).' : ' ✓'}
+                      🧮 Compradas {cuadreCompradas}{cuadreHijos > 0 ? ` + hijos ${cuadreHijos}` : ''}{cuadreIntRecibidas > 0 ? ` + intercambio ${cuadreIntRecibidas}` : ''} − vendidas/salidas {cuadreSalidas}{cuadreIntEntregadas > 0 ? ` − entregadas en intercambio ${cuadreIntEntregadas}` : ''} − sembradas {sembradasTotal} − perdidas {perdidasTotal} = deberían quedar {cuadreDeberian} · Stock guardado: {cuadreStock}
+                      {cuadreDeberian !== cuadreStock ? ' ⚠️ No coincide: revisa las compras, ventas e intercambios de esta planta (o si está repetida con otro nombre).' : ' ✓'}
                     </p>
                     {cuadreDeberian !== cuadreStock && cuadreDeberian >= 0 && (
                       <button type="button" onClick={() => corregirStockAlCuadre(p, cuadreDeberian)} style={{ marginTop: 6 }}>
