@@ -42,7 +42,7 @@ export default function IntercambiosView(props) {
           if (disp < (Number(r.qty) || 0)) { pista = `⚠️ Solo tienes ${disp} disponible${disp === 1 ? '' : 's'}`; colorPista = '#b03434' }
           else pista = `Stock: ${pl.stock || 0}${r.itemId ? ` (+${Number(r.origQty) || 0} de este intercambio)` : ''}`
         }
-      } else pista = pl ? `Ya existe (stock ${pl.stock || 0}). Lo recibido no se suma hasta que quede Establecida.` : `🌱 Planta nueva: se crea oculta y sin stock.${r.file ? ' Con foto ✓' : ' Toca 📷 para subir su foto.'}`
+      } else pista = pl ? `Ya existe (stock ${pl.stock || 0}). Lo recibido no se suma hasta que quede Establecida.` : `🌱 Planta nueva: se crea oculta y sin stock.${r.file ? ' Con foto ✓' : ' Toca "🖼️ Foto" para subirla desde tu celular.'}`
     }
     const clave = `${lado}-${idx}`
     const escrito = r.name.trim()
@@ -60,12 +60,12 @@ export default function IntercambiosView(props) {
           onFocus={() => setIntFocus(clave)}
           onBlur={() => setTimeout(() => setIntFocus(f => (f === clave ? null : f)), 200)}
           style={{ flex: '1 1 130px', minWidth: 0, boxSizing: 'border-box' }} />
-        <button type="button" aria-label="Elegir planta con fotos" title="Elegir con fotos"
+        <button type="button" aria-label="Elegir entre mis plantas" title="Elegir entre mis plantas"
           onClick={() => setIntPicker({ lado, idx, term: '' })}
-          style={{ width: 36, height: 36, minHeight: 0, padding: 0, fontSize: 18, borderRadius: 10, boxShadow: 'none', cursor: 'pointer' }}>🖼️</button>
+          style={{ width: 36, height: 36, minHeight: 0, padding: 0, fontSize: 18, borderRadius: 10, boxShadow: 'none', cursor: 'pointer' }}>📋</button>
         {lado === 'recibidos' && !pl && (
-          <label title="Subir foto desde tu celular" style={{ width: 36, height: 36, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', fontSize: 18, borderRadius: 10, border: '2px solid #aaa', cursor: 'pointer', background: '#fff', boxSizing: 'border-box' }}>
-            📷
+          <label title="Subir foto desde tu celular" style={{ height: 36, padding: '0 10px', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 4, fontSize: 13, fontWeight: 700, borderRadius: 10, border: '2px solid #aaa', cursor: 'pointer', background: '#fff', boxSizing: 'border-box' }}>
+            🖼️ Foto
             <input type="file" accept="image/*" style={{ display: 'none' }} onChange={e => { setRow({ file: e.target.files[0] || null }); e.target.value = '' }} />
           </label>
         )}
@@ -197,7 +197,7 @@ export default function IntercambiosView(props) {
               style={{ position: 'fixed', inset: 0, zIndex: 3100, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
               <div className="free-note-modal" onClick={e => e.stopPropagation()} style={{ maxWidth: 520, width: '100%', height: '88vh', display: 'flex', flexDirection: 'column' }}>
                 <div className="free-note-modal-header">
-                  <h4>🖼️ Elegir planta ({lista.length})</h4>
+                  <h4>📋 Mis plantas ({lista.length})</h4>
                   <button type="button" className="modal-close-btn" onClick={() => setIntPicker(null)}>✕</button>
                 </div>
                 <input autoFocus className="order-search" placeholder="🔍 Buscar por nombre…" value={intPicker.term}
