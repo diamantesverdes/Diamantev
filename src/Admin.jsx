@@ -1581,10 +1581,13 @@ function Admin() {
       if (compra.plant_id && newName && newName !== compraNombre(compra)) await syncPlantName(compra.plant_id, newName)
     }
     // La foto de una línea de compra pasa de inmediato a la Galería (a la planta enlazada),
-    // sin esperar a que la compra se reciba. Si la planta ya tiene foto, no se le cambia.
+    // sin esperar a que la compra se reciba. Si la planta tiene otra foto, se pregunta antes de cambiarla.
     if (field === 'image_url' && rawValue && compra.plant_id) {
       const plantaDeLaLinea = plants.find(p => p.id === compra.plant_id)
-      if (plantaDeLaLinea && !plantaDeLaLinea.image_url) {
+      const cambiarGaleria = plantaDeLaLinea && plantaDeLaLinea.image_url !== rawValue && (
+        !plantaDeLaLinea.image_url || plantaDeLaLinea.image_url === compra.image_url ||
+        confirm(`¿Cambiar también la foto de "${plantaDeLaLinea.name}" en la Galería?`))
+      if (cambiarGaleria) {
         const { error: errFoto } = await supabase.from('plants').update({ image_url: rawValue }).eq('id', plantaDeLaLinea.id)
         if (!errFoto) setPlants(prev => prev.map(p => (p.id === plantaDeLaLinea.id ? { ...p, image_url: rawValue } : p)))
       }
