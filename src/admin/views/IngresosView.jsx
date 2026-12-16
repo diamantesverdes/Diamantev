@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { createPortal } from 'react-dom'
 import { NoteVideo, agregarEnlaceVideo } from '../components/NoteVideo'
 import { PlantPicker } from '../components/PlantPicker'
@@ -12,6 +13,7 @@ import { pagadoDe, recibidoDe } from '../utils/estados'
 import { uploadImage } from '../utils/imagenes'
 
 export default function IngresosView(props) {
+  const [fotoGrande, setFotoGrande] = useState(null) // foto ampliada al tocarla
   const {
     addBulkPhotosToExistingLote, addBulkPhotosToLoteBuilder, addFacturaItem, addLineToLote,
     addSeedBatchPhoto, addToLoteForm, addToLoteId, approvingIds, assignableCategories,
@@ -581,7 +583,7 @@ await handleAutoFillFromImage(file);
                         return (
                         <tr key={c.id}>
                           <td style={{ padding: 2, border: '1px solid #ddd', textAlign: 'center', whiteSpace: 'nowrap' }}>
-                            {compraFoto(c) ? <img src={compraFoto(c)} alt={compraNombre(c)} style={{ width: 34, height: 34, objectFit: 'cover', borderRadius: 3 }} /> : '—'}
+                            {compraFoto(c) ? <img src={compraFoto(c)} alt={compraNombre(c)} onClick={() => setFotoGrande({ url: compraFoto(c), nombre: compraNombre(c) })} style={{ width: 48, height: 48, objectFit: 'cover', borderRadius: 3, cursor: 'zoom-in' }} /> : '—'}
                             {editing && (
                               <label className="file-label" style={{ display: 'block', marginTop: 1, fontSize: 8, background: 'transparent', color: 'inherit', border: '1px solid #ccc' }}>
                                 📷
@@ -765,7 +767,7 @@ await handleAutoFillFromImage(file);
         })}
         {comprasSinLote.map(c => (
           <div key={c.id} className="admin-item">
-            {compraFoto(c) ? <img src={compraFoto(c)} alt={compraNombre(c)} /> : <div className="no-img-sm">Sin foto</div>}
+            {compraFoto(c) ? <img src={compraFoto(c)} alt={compraNombre(c)} onClick={() => setFotoGrande({ url: compraFoto(c), nombre: compraNombre(c) })} style={{ cursor: 'zoom-in' }} /> : <div className="no-img-sm">Sin foto</div>}
             <div className="admin-item-info">
               <input
                 key={`${c.id}-${compraNombre(c)}`}
@@ -1341,6 +1343,13 @@ await handleAutoFillFromImage(file);
               </div>
             </div>
           </div>
+        </div>,
+        document.body
+      )}
+      {fotoGrande && createPortal(
+        <div onClick={() => setFotoGrande(null)} style={{ position: 'fixed', inset: 0, zIndex: 10000, background: 'rgba(0,0,0,0.9)', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', padding: 12, gap: 8 }}>
+          <img src={fotoGrande.url} alt={fotoGrande.nombre} style={{ maxWidth: '100%', maxHeight: '85vh', objectFit: 'contain' }} />
+          <span style={{ color: '#fff', fontSize: 14 }}>{fotoGrande.nombre} · toca para cerrar</span>
         </div>,
         document.body
       )}
