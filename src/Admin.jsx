@@ -218,6 +218,7 @@ function Admin() {
   const [shareOnlyStock, setShareOnlyStock] = useState(false)
 
   const [sharingNotes, setSharingNotes] = useState(false)
+  const [gruposFotos, setGruposFotos] = useState(null) // fotos preparadas, en grupos de 10
 
   const [orders, setOrders] = useState([])
   const [approvingIds, setApprovingIds] = useState([])
@@ -4808,18 +4809,31 @@ function Admin() {
     setSharingNotes(false)
   }
 
+  // Chrome en Android deja compartir máximo 10 archivos: se envían por grupos, un toque por grupo.
+  async function enviarGrupoFotos(i) {
+    const grupo = gruposFotos[i]
+    try {
+      await navigator.share({ title: 'Plantas Diamantev', files: grupo.files })
+      setGruposFotos(gs => gs && gs.map((g, j) => j === i ? { ...g, enviado: true } : g))
+      await markPlantsAction(grupo.ids, 'whatsapp_shared_at')
+    } catch (err) {
+      if (err.name !== 'AbortError') alert('No se pudo enviar este grupo. Toca el botón otra vez.')
+    }
+  }
+
   async function shareSelectedPhotosDirect(plantsList) {
     const selected = plantsList.filter(p => selectedLabels.has(p.id))
     if (selected.length === 0) return
     setSharingNotes(true)
     try {
       const files = []
+      const ids = []
       for (const p of selected) {
         if (!p.image_url) continue
         const tipoTxt = (PRESENTACIONES_ADMIN.find(([v]) => v === p.presentacion) || [])[1] || ''
         const subtitulo = [tipoTxt.replace(/^\S+\s/, ''), Number(p.price) > 0 ? `$${Number(p.price).toFixed(2)}` : '', Number(p.venta_minima) > 1 ? `de ${p.venta_minima} en ${p.venta_minima}` : ''].filter(Boolean).join(' · ')
         const blob = await buildCaptionedPhoto(p.image_url, p.name, subtitulo)
-        if (blob) files.push(new File([blob], `${p.name.replace(/[^a-z0-9-_ ]/gi, '')}.jpg`, { type: 'image/jpeg' }))
+        if (blob) { files.push(new File([blob], `${p.name.replace(/[^a-z0-9-_ ]/gi, '')}.jpg`, { type: 'image/jpeg' })); ids.push(p.id) }
       }
       if (files.length === 0) {
         alert('No se pudieron generar las imágenes (revisa que tengan foto).')
@@ -4827,9 +4841,22 @@ function Admin() {
         return
       }
 
-      if (navigator.share && navigator.canShare && navigator.canShare({ files })) {
-        await navigator.share({ title: 'Plantas Diamantev', files })
-        await markPlantsAction(selected.map(p => p.id), 'whatsapp_shared_at')
+      const grupos = []
+      for (let i = 0; i < files.length; i += 10) grupos.push({ files: files.slice(i, i + 10), ids: ids.slice(i, i + 10), enviado: false })
+
+      if (navigator.share && navigator.canShare && navigator.canShare({ files: grupos[0].files })) {
+        if (grupos.length > 1) {
+          setGruposFotos(grupos)
+        } else {
+          try {
+            await navigator.share({ title: 'Plantas Diamantev', files })
+            await markPlantsAction(ids, 'whatsapp_shared_at')
+          } catch (err) {
+            // Si prepararlas tardó demasiado, el navegador pide un toque nuevo: se muestra el botón.
+            if (err.name !== 'NotAllowedError') throw err
+            setGruposFotos(grupos)
+          }
+        }
       } else {
         files.forEach(f => {
           const url = URL.createObjectURL(f)
@@ -5440,6 +5467,20 @@ function Admin() {
                 updatePrecioRapido, updateStockRapido, ventaLotes,
               }} />}
 
+              {gruposFotos && createPortal(
+                <div style={{ position: 'fixed', inset: 0, zIndex: 10000, background: 'rgba(0,0,0,0.6)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16 }}>
+                  <div style={{ background: '#fbf3e6', borderRadius: 14, padding: 16, width: '100%', maxWidth: 360, maxHeight: '80vh', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 10 }}>
+                    <strong>📲 Fotos listas para enviar</strong>
+                    {gruposFotos.map((g, i) => (
+                      <button key={i} type="button" onClick={() => enviarGrupoFotos(i)}>
+                        {g.enviado ? '✅' : '📤'} Enviar grupo {i + 1} ({g.files.length} fotos)
+                      </button>
+                    ))}
+                    <button type="button" onClick={() => setGruposFotos(null)}>Cerrar</button>
+                  </div>
+                </div>,
+                document.body
+              )}
               {!loading && view === 'ingresos' && <IngresosView {...{
                 addBulkPhotosToExistingLote, addBulkPhotosToLoteBuilder, addFacturaItem, addLineToLote,
                 addSeedBatchPhoto, addToLoteForm, addToLoteId, approvingIds, assignableCategories,
