@@ -36,6 +36,7 @@ import { SELECCIONES_KEY, readSelecciones } from './admin/utils/selecciones'
 import SeedSheetModal from './admin/modals/SeedSheetModal'
 import { StatusChecklist } from './admin/components/StatusChecklist'
 import TablaView from './admin/views/TablaView'
+import { borrarCache, guardarCache, haySesionGuardada, leerCache } from './admin/utils/cacheLocal'
 import { addToQueue, isOnline, processQueue, queueLength } from './offlineQueue'
 import { alertColorError, alertMarcadoClienteError, alertSeedClienteError, errorPapelera } from './admin/utils/alertas'
 import { anotarUltimoMovimiento, invCompraFields, patchLocal, plantaTieneHistorial, renumberLotesAfterDelete, syncPlantName } from './admin/utils/datos'
@@ -55,8 +56,8 @@ import { supabase, supabaseStorage } from './supabaseClient'
 import { useBackableModal } from './admin/hooks/useBackableModal'
 
 function Admin() {
-  const [authed, setAuthed] = useState(false)
-  const [checkingSession, setCheckingSession] = useState(true)
+  const [authed, setAuthed] = useState(() => haySesionGuardada()) // si el teléfono ya tiene sesión, abre directo
+  const [checkingSession, setCheckingSession] = useState(() => !haySesionGuardada())
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [failed, setFailed] = useState(false)
@@ -697,15 +698,47 @@ function Admin() {
   useBackableModal(homeMenuOpen, () => setHomeMenuOpen(false))
 
   useEffect(() => {
-    supabase.auth.getSession().then(({ data }) => {
+    supabase.auth.getSession().then(({ data, error }) => {
+      if (!data.session && !error) borrarCache('datos')
       setAuthed(!!data.session)
       setCheckingSession(false)
     })
     const { data: listener } = supabase.auth.onAuthStateChange((event, session) => {
+      if (event === 'SIGNED_OUT') borrarCache('datos')
       setAuthed(!!session)
       if (event === 'PASSWORD_RECOVERY') setRecoveryMode(true)
     })
     return () => listener.subscription.unsubscribe()
+  }, [])
+
+  // Muestra al instante la copia guardada en el celular mientras llegan los datos nuevos.
+  useEffect(() => {
+    if (!haySesionGuardada()) return
+    let cancelado = false
+    leerCache('datos').then(c => {
+      if (cancelado || !c || hasLoadedOnce.current) return
+      setCategories(c.cats || [])
+      setPlants((c.pls || []).filter(p => !p.deleted_at))
+      setTrashedPlants((c.pls || []).filter(p => p.deleted_at))
+      setOrders(c.ords || [])
+      setCompras(c.comps || [])
+      setLotes(c.lts || [])
+      setVentaLotes(c.vlts || [])
+      setDecrementos(c.decs || [])
+      setPlantNotes(c.pnts || [])
+      setFloraciones(c.flrs || [])
+      setPups(c.pps || [])
+      setStockLog(c.slg || [])
+      setSeedBatches(c.sbs || [])
+      setSeedBatchEvents(c.sbevs || [])
+      setCategoryNotes(c.catNotes || [])
+      setIntercambiosOk(c.intercambiosOk !== false)
+      setIntercambios(c.ints || [])
+      setIntercambioItems(c.iits || [])
+      hasLoadedOnce.current = true
+      setLoading(false)
+    })
+    return () => { cancelado = true }
   }, [])
 
   useEffect(() => {
@@ -901,16 +934,27 @@ function Admin() {
     // (que se llaman después de casi cualquier acción) se hacen en segundo plano: así la pantalla
     // no se desmonta, no se pierde el scroll ni la pestaña/sección en la que estabas.
     if (!hasLoadedOnce.current) setLoading(true)
-    const { data: cats } = await supabase.from('categories').select('*').order('name')
-    const { data: pls } = await supabase.from('plants').select('*').order('name')
-    const { data: ords } = await supabase.from('orders').select('*, order_items(*)').order('id', { ascending: false })
-    const { data: comps } = await supabase.from('compras').select('*').order('created_at', { ascending: false })
-    const { data: lts } = await supabase.from('compra_lotes').select('*').order('numero', { ascending: false })
-    const { data: vlts } = await supabase.from('venta_lotes').select('*').order('created_at', { ascending: false })
-    const { data: decs } = await supabase.from('decrementos').select('*').order('created_at', { ascending: false })
-    const { data: pnts } = await supabase.from('plant_notes').select('*').order('created_at', { ascending: false })
-    const { data: flrs } = await supabase.from('floraciones').select('*').order('fecha', { ascending: false })
-    const { data: pps } = await supabase.from('plant_pups').select('*').order('fecha', { ascending: false })
+    // Si alguna consulta falla (sin señal), no se borra lo que ya se está viendo.
+    let fallo = false
+    const leer = async (q) => { const r = await q; if (r.error) fallo = true; return r.data }
+    const cats = await leer(supabase.from('categories').select('*').order('name'))
+    const pls = await leer(supabase.from('plants').select('*').order('name'))
+    const ords = await leer(supabase.from('orders').select('*, order_items(*)').order('id', { ascending: false }))
+    const comps = await leer(supabase.from('compras').select('*').order('created_at', { ascending: false }))
+    const lts = await leer(supabase.from('compra_lotes').select('*').order('numero', { ascending: false }))
+    const vlts = await leer(supabase.from('venta_lotes').select('*').order('created_at', { ascending: false }))
+    const decs = await leer(supabase.from('decrementos').select('*').order('created_at', { ascending: false }))
+    const pnts = await leer(supabase.from('plant_notes').select('*').order('created_at', { ascending: false }))
+    const flrs = await leer(supabase.from('floraciones').select('*').order('fecha', { ascending: false }))
+    const pps = await leer(supabase.from('plant_pups').select('*').order('fecha', { ascending: false }))
+    const slg = await leer(supabase.from('plant_stock_log').select('*').order('created_at', { ascending: false }))
+    const sbs = await leer(supabase.from('seed_batches').select('*').order('fecha', { ascending: false }))
+    const sbevs = await leer(supabase.from('seed_batch_events').select('*').order('fecha', { ascending: false }))
+    const catNotes = await leer(supabase.from('category_notes').select('*').order('updated_at', { ascending: false }))
+    if (fallo && hasLoadedOnce.current) { setLoading(false); return }
+    setSeedBatches(sbs || [])
+    setSeedBatchEvents(sbevs || [])
+    setCategoryNotes(catNotes || [])
     setCategories(cats || [])
     setPlants((pls || []).filter(p => !p.deleted_at))
     setTrashedPlants((pls || []).filter(p => p.deleted_at))
@@ -922,20 +966,22 @@ function Admin() {
     setPlantNotes(pnts || [])
     setFloraciones(flrs || [])
     setPups(pps || [])
-    const { data: slg } = await supabase.from('plant_stock_log').select('*').order('created_at', { ascending: false })
     setStockLog(slg || [])
-    const { data: sbs } = await supabase.from('seed_batches').select('*').order('fecha', { ascending: false })
-    const { data: sbevs } = await supabase.from('seed_batch_events').select('*').order('fecha', { ascending: false })
-    const { data: catNotes } = await supabase.from('category_notes').select('*').order('updated_at', { ascending: false })
-    setSeedBatches(sbs || [])
-    setSeedBatchEvents(sbevs || [])
-    setCategoryNotes(catNotes || [])
+    let intercambiosOkLocal = true, intsLocal = [], iitsLocal = []
     try {
       const { data: ints, error: eInt } = await supabase.from('intercambios').select('*').order('id', { ascending: false })
       const { data: iits, error: eIit } = await supabase.from('intercambio_items').select('*').order('id')
-      if (eInt || eIit) { setIntercambiosOk(false); setIntercambios([]); setIntercambioItems([]) }
-      else { setIntercambiosOk(true); setIntercambios(ints || []); setIntercambioItems(iits || []) }
-    } catch (e) { setIntercambiosOk(false) }
+      if (eInt || eIit) { intercambiosOkLocal = false; setIntercambiosOk(false); setIntercambios([]); setIntercambioItems([]) }
+      else { intsLocal = ints || []; iitsLocal = iits || []; setIntercambiosOk(true); setIntercambios(intsLocal); setIntercambioItems(iitsLocal) }
+    } catch (e) { intercambiosOkLocal = false; setIntercambiosOk(false) }
+    if (!fallo) {
+      guardarCache('datos', {
+        cats: cats || [], pls: pls || [], ords: ords || [], comps: comps || [], lts: lts || [], vlts: vlts || [],
+        decs: decs || [], pnts: pnts || [], flrs: flrs || [], pps: pps || [], slg: slg || [], sbs: sbs || [],
+        sbevs: sbevs || [], catNotes: catNotes || [], intercambiosOk: intercambiosOkLocal,
+        ints: intsLocal, iits: iitsLocal,
+      })
+    }
     hasLoadedOnce.current = true
     setLoading(false)
   }
@@ -982,6 +1028,7 @@ function Admin() {
   }
 
   async function handleLogout() {
+    await borrarCache('datos')
     await supabase.auth.signOut()
   }
 
