@@ -10,7 +10,7 @@ export default function SeedSheetModal(props) {
   const {
     addSeedBatchPhoto, anotarGerminacion, assignableCategories, categories, decrementos,
     openSbNote, plants, renderVentasConEstado, seedBatchEvents, seedBatches, seedSheetId,
-    seedSheetMenuOpen, seedSheetSection, sellSeedBatch, sembrarSemillas, setIngresosSubTab,
+    seedSheetMenuOpen, seedSheetSection, sellSeedBatch, intercambioItems, sembrarSemillas, setIngresosSubTab,
     setReplanteoForm, setSeedSheetId, setSeedSheetMenuOpen, setSeedSheetSection,
     setSeedVentasFilter, setView, toggleDecrementoFlag, toggleSeedBatchEnVenta,
     updateDecrementoAnticipo, updateSeedBatchField, ventaLotes,
@@ -42,7 +42,11 @@ export default function SeedSheetModal(props) {
       const porEntregarQty = totalVendidas - entregadasQty
       const compradasQty = Number(sb.cantidad_semillas) || 0
       const sembradasQty = Number(sb.sembradas) || 0
-      const deberianQuedar = compradasQty - totalVendidas - sembradasQty
+      // Intercambios con semillas de este lote: lo recibido suma y lo entregado resta
+      const itemsInt = (intercambioItems || []).filter(x => String(x.seed_batch_id) === String(sb.id))
+      const intRecibidas = itemsInt.filter(x => x.direccion === 'recibido').reduce((t, x) => t + (Number(x.quantity) || 0), 0)
+      const intEntregadas = itemsInt.filter(x => x.direccion === 'entregado').reduce((t, x) => t + (Number(x.quantity) || 0), 0)
+      const deberianQuedar = compradasQty + intRecibidas - totalVendidas - intEntregadas - sembradasQty
       const stockNoCoincide = compradasQty > 0 && deberianQuedar !== stockSb
       const vendidoSb = ventasDelLote.reduce((sum, v) => sum + v.cantidad * v.unit_price, 0)
       const cobradoSb = ventasDelLote.reduce((sum, v) => sum + (v.pagado ? v.cantidad * v.unit_price : (v.anticipo || 0)), 0)
@@ -98,7 +102,7 @@ export default function SeedSheetModal(props) {
                   </p>
                   {compradasQty > 0 && (
                     <p className="historial-entry" style={stockNoCoincide ? { color: '#b03434', fontWeight: 600 } : undefined}>
-                      🧮 Compradas: {compradasQty} − Vendidas: {totalVendidas}{sembradasQty > 0 ? ` − Sembradas: ${sembradasQty}` : ''} = deberían quedar {deberianQuedar} · Stock guardado: {stockSb}
+                      🧮 Compradas: {compradasQty} − Vendidas: {totalVendidas}{sembradasQty > 0 ? ` − Sembradas: ${sembradasQty}` : ''} {intRecibidas > 0 ? ` + intercambios: ${intRecibidas}` : ''}{intEntregadas > 0 ? ` − entregadas en intercambio: ${intEntregadas}` : ''} = deberían quedar {deberianQuedar} · Stock guardado: {stockSb}
                       {stockNoCoincide && ' ⚠️ no coincide — revisa el campo "Stock semillas" en Ingresos → Semillas (puede que se haya escrito a mano en algún momento)'}
                     </p>
                   )}
