@@ -2658,6 +2658,15 @@ function Admin() {
     }
     return lotePorNombre(r.name)
   }
+  // Una fila de tipo "semilla" va al lote de semillas si lo encuentra; si no hay lote pero sí una planta con ese nombre
+  // (por ejemplo "Dayliys semillas" guardada como planta), se trata como planta; si no hay ninguno y es "recibí", se crea un lote nuevo.
+  const clasificarFilaSemilla = (r, enEdicion) => {
+    const fs = esFilaSemilla(r)
+    const lote = fs ? (enEdicion ? resolverLoteFila(r) : lotePorNombre(r.name)) : null
+    const planta = lote ? null : (enEdicion ? resolverPlantaFila(r) : plantPorNombre(r.name))
+    const sem = fs && (!!lote || !planta)
+    return { planta: sem ? null : planta, lote, sem }
+  }
   // Lista de lotes de semillas para elegir en un intercambio: todos, también los de stock 0 (solo se quedan fuera los ya pasados a planta)
   function semillasParaIntercambio() {
     return seedBatches
@@ -2757,7 +2766,7 @@ function Admin() {
     const contacto = intForm.contacto.trim()
     if (!contacto) { alert('Escribe el nombre de la persona o contacto.'); return }
     if (intForm.entregados.concat(intForm.recibidos).some(r => r.file && !r.name.trim())) { alert('Hay una foto sin nombre. Escribe el nombre de la planta en esa fila (o quítala con la ✕); si no, no se guardaría.'); return }
-    const armar = r => ({ itemId: r.itemId || null, name: r.name.trim(), qty: Math.floor(Number(r.qty) || 0), planta: esFilaSemilla(r) ? null : resolverPlantaFila(r), lote: esFilaSemilla(r) ? resolverLoteFila(r) : null, sem: esFilaSemilla(r), file: r.file || null, categoria: r.category_id || null, ok: !!r.ok, tipo: r.tipo || 'planta' })
+    const armar = r => ({ itemId: r.itemId || null, name: r.name.trim(), qty: Math.floor(Number(r.qty) || 0), ...clasificarFilaSemilla(r, true), file: r.file || null, categoria: r.category_id || null, ok: !!r.ok, tipo: r.tipo || 'planta' })
     const todosEnt = intForm.entregados.filter(r => r.name.trim()).map(armar)
     const todosRec = intForm.recibidos.filter(r => r.name.trim()).map(armar)
     const entSem = todosEnt.filter(r => r.sem)
@@ -2862,7 +2871,7 @@ function Admin() {
     const contacto = intForm.contacto.trim()
     if (!contacto) { alert('Escribe el nombre de la persona o contacto.'); return }
     if (intForm.entregados.concat(intForm.recibidos).some(r => r.file && !r.name.trim())) { alert('Hay una foto sin nombre. Escribe el nombre de la planta en esa fila (o quítala con la ✕); si no, no se guardaría.'); return }
-    const armar = r => ({ name: r.name.trim(), qty: Math.floor(Number(r.qty) || 0), planta: esFilaSemilla(r) ? null : plantPorNombre(r.name), lote: esFilaSemilla(r) ? lotePorNombre(r.name) : null, sem: esFilaSemilla(r), file: r.file || null, categoria: r.category_id || null, ok: !!r.ok, tipo: r.tipo || 'planta' })
+    const armar = r => ({ name: r.name.trim(), qty: Math.floor(Number(r.qty) || 0), ...clasificarFilaSemilla(r, false), file: r.file || null, categoria: r.category_id || null, ok: !!r.ok, tipo: r.tipo || 'planta' })
     const todosEnt = intForm.entregados.filter(r => r.name.trim()).map(armar)
     const todosRec = intForm.recibidos.filter(r => r.name.trim()).map(armar)
     const entSem = todosEnt.filter(r => r.sem)
