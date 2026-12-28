@@ -33,6 +33,14 @@ export default function IntercambiosView(props) {
 
   const semItems = intSemOk && typeof seedBatchesAsItems === 'function' ? seedBatchesAsItems() : []
   const esSem = r => intSemOk && intTipoOk && r.tipo === 'semilla'
+  // En modo semilla se ofrecen los lotes de semillas y también las plantas que son semillas ("... semillas" en el nombre o en su categoría)
+  const candidatosSemilla = () => [
+    ...semItems,
+    ...plants.filter(x => {
+      const cat = categories.find(c => String(c.id) === String(x.category_id))
+      return normalizarBusqueda(x.name).includes('semilla') || (cat && normalizarBusqueda(cat.name).includes('semilla'))
+    }),
+  ]
   const sqlPendiente = [!intConfOk ? SQL_CONF : '', !intTipoOk ? SQL_TIPO : '', !intSemOk ? SQL_SEM : ''].filter(Boolean).join('\n')
   const term = normalizarBusqueda(intSearch.trim())
   const itemsDe = i => intercambioItems.filter(x => x.intercambio_id === i.id)
@@ -121,16 +129,19 @@ export default function IntercambiosView(props) {
     )
   }
   const lineaForm = (lado, r, idx) => {
-    const sem = esSem(r)
-    const lote = sem ? resolverLoteFila(r) : null
+    const modoSem = esSem(r)
+    const lote0 = modoSem ? resolverLoteFila(r) : null
+    const plantaCoincide = resolverPlantaFila(r)
+    const sem = modoSem && (!!lote0 || !plantaCoincide) // sin lote pero con una planta del mismo nombre, va como planta
+    const lote = sem ? lote0 : null
     const loteItem = lote ? (semItems.find(q => String(q.seedBatchId) === String(lote.id)) || { name: r.name, image_url: null, stock: lote.stock }) : null
-    const pl = sem ? loteItem : resolverPlantaFila(r)
+    const pl = sem ? loteItem : plantaCoincide
     const setRow = patch => setIntForm(f => ({ ...f, [lado]: f[lado].map((x, j) => (j === idx ? { ...x, ...patch } : x)) }))
     let pista = ''
     let colorPista = '#7a7060'
     if (r.name.trim()) {
       if (lado === 'entregados') {
-        if (!pl) { pista = sem ? '⚠️ No existe en tus semillas' : '⚠️ No existe en tu galería'; colorPista = '#b03434' }
+        if (!pl) { pista = modoSem ? '⚠️ No existe en tus semillas ni en tu galería' : '⚠️ No existe en tu galería'; colorPista = '#b03434' }
         else {
           // al editar, lo que esta misma línea ya entregó cuenta como disponible
           const mismo = sem ? (r.itemId && String(r.origBatchId) === String(lote.id)) : (r.itemId && r.origPlantId === String(pl.id))
@@ -153,7 +164,7 @@ export default function IntercambiosView(props) {
     const clave = `${lado}-${idx}`
     const escrito = r.name.trim()
     const sugerencias = (intFocus === clave && escrito && !(pl && normalizarBusqueda(pl.name) === normalizarBusqueda(escrito)))
-      ? (sem ? semItems.filter(x => coincideBusqueda(x.name, escrito)).slice(0, 40) : plants.filter(x => coincideBusqueda(x.name, escrito)).sort(compararPlantasNumeradas).slice(0, 40))
+      ? (modoSem ? candidatosSemilla().filter(x => coincideBusqueda(x.name, escrito)).slice(0, 40) : plants.filter(x => coincideBusqueda(x.name, escrito)).sort(compararPlantasNumeradas).slice(0, 40))
       : []
     const miniatura = (pl2, size) => (pl2 && pl2.image_url
       ? <img src={pl2.image_url} alt="" loading="lazy" style={{ width: size, height: size, objectFit: 'cover', borderRadius: 8, flexShrink: 0, border: '1px solid #ddd' }} />
@@ -161,12 +172,12 @@ export default function IntercambiosView(props) {
     return (
       <div key={idx} style={{ position: 'relative', display: 'flex', gap: 6, alignItems: 'center', marginBottom: 8, flexWrap: 'wrap' }}>
         {pl ? miniatura(pl, 36) : (r.file ? <img src={URL.createObjectURL(r.file)} alt="" style={{ width: 36, height: 36, objectFit: 'cover', borderRadius: 8, flexShrink: 0, border: '1px solid #ddd' }} /> : null)}
-        <input placeholder={sem ? (lado === 'entregados' ? 'Semillas que entregas' : 'Semillas que recibes') : (lado === 'entregados' ? 'Planta que entregas' : 'Planta que recibes')} value={r.name}
+        <input placeholder={modoSem ? (lado === 'entregados' ? 'Semillas que entregas' : 'Semillas que recibes') : (lado === 'entregados' ? 'Planta que entregas' : 'Planta que recibes')} value={r.name}
           onChange={e => setRow({ name: e.target.value })}
           onFocus={() => setIntFocus(clave)}
           onBlur={() => setTimeout(() => setIntFocus(f => (f === clave ? null : f)), 200)}
           style={{ flex: '1 1 70px', minWidth: 0, boxSizing: 'border-box' }} />
-        <button type="button" aria-label={sem ? 'Elegir entre mis semillas' : 'Elegir entre mis plantas'} title={sem ? 'Elegir entre mis semillas' : 'Elegir entre mis plantas'}
+        <button type="button" aria-label={modoSem ? 'Elegir entre mis semillas' : 'Elegir entre mis plantas'} title={modoSem ? 'Elegir entre mis semillas' : 'Elegir entre mis plantas'}
           onClick={() => setIntPicker({ lado, idx, term: '' })}
           style={{ width: 32, height: 36, minHeight: 0, padding: 0, fontSize: 18, borderRadius: 10, boxShadow: 'none', cursor: 'pointer' }}>📋</button>
         {intTipoOk && (
@@ -310,7 +321,7 @@ export default function IntercambiosView(props) {
         (() => {
           const filaPick = (intForm[intPicker.lado] || [])[intPicker.idx]
           const pickSem = !!filaPick && esSem(filaPick)
-          const lista = (pickSem ? semItems : plants)
+          const lista = (pickSem ? candidatosSemilla() : plants)
             .filter(x => coincideBusqueda(x.name, intPicker.term))
             .sort(pickSem ? (a, b) => String(a.name).localeCompare(String(b.name)) : compararPlantasNumeradas)
           const elegir = x => {
