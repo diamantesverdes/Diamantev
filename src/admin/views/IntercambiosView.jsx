@@ -137,7 +137,13 @@ export default function IntercambiosView(props) {
       {intercambiosOk && (
         <>
           <button type="button" className="save-note-btn-inline" onClick={abrirNuevoIntercambio} style={{ marginBottom: 8 }}>➕ Nuevo intercambio</button>
-          <input className="order-search" placeholder="🔍 Folio, persona o planta…" value={intSearch} onChange={e => setIntSearch(e.target.value)} style={{ width: '100%', boxSizing: 'border-box', marginBottom: 8 }} />
+          <div style={{ position: 'relative', marginBottom: 8 }}>
+            <input className="order-search" placeholder="🔍 Folio, persona o planta…" value={intSearch} onChange={e => setIntSearch(e.target.value)} style={{ width: '100%', boxSizing: 'border-box', margin: 0, paddingRight: 44 }} />
+            {intSearch && (
+              <button type="button" aria-label="Borrar búsqueda" onClick={() => setIntSearch('')}
+                style={{ position: 'absolute', right: 6, top: '50%', transform: 'translateY(-50%)', width: 34, height: 34, minHeight: 0, padding: 0, border: 'none', background: 'none', boxShadow: 'none', fontSize: 20, color: '#7a7060', cursor: 'pointer' }}>✕</button>
+            )}
+          </div>
           <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 10 }}>
             {chip('all', 'Todos')}
             {chip('por_entregar', `📤 Por entregar (${porEntregar})`)}
