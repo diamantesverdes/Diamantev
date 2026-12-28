@@ -40,35 +40,56 @@ export default function IntercambiosView(props) {
       <span style={{ width: 28 }} />
     </div>
   )
-  // Una fila de la tabla de un intercambio guardado: foto · nombre · cantidad · visto · quitar (y el estado si es recibida)
+  // Días desde una fecha, en palabras; y si pasaron 3 meses
+  const diasDesde = f => (f ? Math.max(0, Math.floor((Date.now() - new Date(f).getTime()) / 86400000)) : null)
+  const textoDias = d => (d === null ? '' : d === 0 ? 'hoy' : d === 1 ? 'hace 1 día' : `hace ${d} días`)
+  const pasaron3Meses = f => { if (!f) return false; const lim = new Date(f); lim.setMonth(lim.getMonth() + 3); return Date.now() >= lim.getTime() }
+  const enAlerta = x => x.direccion === 'recibido' && (x.estado || 'cuarentena') === 'cuarentena' && pasaron3Meses(x.estado_fecha)
+
+  // Títulos de las columnas de la tabla (sobre las casillas va "Recibido" o "Entregado")
+  const encabezadoTabla = texto => (
+    <div style={{ display: 'flex', alignItems: 'flex-end', gap: 8, fontSize: 11, color: '#7a7060', paddingBottom: 2, borderBottom: '1px solid #d8cfb8' }}>
+      <span style={{ flex: 1 }}>Foto y nombre</span>
+      <span style={{ width: 34, textAlign: 'center' }}>Cant.</span>
+      {intConfOk && <span style={{ width: 58, textAlign: 'center', fontWeight: 700 }}>{texto}</span>}
+      <span style={{ width: 28 }} />
+    </div>
+  )
+
+  // Una fila de la tabla de un intercambio guardado: estado arriba; abajo foto · nombre · cantidad · visto · quitar
   const filaTabla = x => {
     const pl = plants.find(q => String(q.id) === String(x.plant_id))
     const est = INT_ESTADOS[x.estado] || INT_ESTADOS.cuarentena
     const esRec = x.direccion === 'recibido'
+    const dias = esRec ? diasDesde(x.estado_fecha) : null
+    const alerta = enAlerta(x)
     return (
       <div key={x.id} style={{ padding: '6px 0', borderBottom: '1px solid #eee' }}>
+        {esRec && (
+          <>
+            <select value={x.estado || 'cuarentena'} onChange={e => cambiarEstadoIntercambio(x, e.target.value)}
+              style={{ marginBottom: 4, width: '100%', boxSizing: 'border-box', background: est.bg, color: est.color, fontWeight: 700, border: `1px solid ${est.color}`, borderRadius: 8, padding: 6 }}>
+              {Object.entries(INT_ESTADOS).map(([k, val]) => <option key={k} value={k}>{val.icon} {val.label}</option>)}
+            </select>
+            {dias !== null && <small style={{ display: 'block', marginBottom: 4, color: '#7a7060' }}>{est.corto} · {textoDias(dias)}</small>}
+            {alerta && <small style={{ display: 'block', marginBottom: 4, color: '#b03434', fontWeight: 700 }}>⚠️ Ya pasaron 3 meses en cuarentena. ¿Ya está establecida?</small>}
+          </>
+        )}
         <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
           {pl && pl.image_url
             ? <img src={pl.image_url} alt="" loading="lazy" style={{ width: 44, height: 44, objectFit: 'cover', borderRadius: 8, flexShrink: 0, border: '1px solid #ddd' }} />
             : <div style={{ width: 44, height: 44, borderRadius: 8, flexShrink: 0, border: '1px dashed #ccc', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#bbb' }}>🌱</div>}
           <span style={{ flex: 1, minWidth: 0, overflowWrap: 'anywhere' }}>{pl ? pl.name : x.plant_name}</span>
-          <span style={{ flexShrink: 0 }}>× {x.quantity}</span>
+          <span style={{ width: 34, textAlign: 'center', flexShrink: 0 }}>× {x.quantity}</span>
           {intConfOk && (
-            <input type="checkbox" checked={x.confirmado !== false} onChange={e => marcarItemIntercambio(x, e.target.checked)}
-              aria-label={esRec ? 'Ya recibida' : 'Ya entregada'} title={esRec ? 'Ya la recibí' : 'Ya la entregué'} style={{ width: 24, height: 24, flexShrink: 0, accentColor: '#4a5d3a' }} />
+            <span style={{ width: 58, display: 'flex', justifyContent: 'center', flexShrink: 0 }}>
+              <input type="checkbox" checked={x.confirmado !== false} onChange={e => marcarItemIntercambio(x, e.target.checked)}
+                aria-label={esRec ? 'Ya recibida' : 'Ya entregada'} title={esRec ? 'Ya la recibí' : 'Ya la entregué'} style={{ width: 24, height: 24, accentColor: '#4a5d3a' }} />
+            </span>
           )}
           <button type="button" aria-label="Quitar planta del intercambio" onClick={() => eliminarItemIntercambio(x)}
             style={{ width: 28, border: 'none', background: 'none', boxShadow: 'none', padding: 0, minHeight: 0, fontSize: 16, color: '#b03434', cursor: 'pointer', flexShrink: 0 }}>✕</button>
         </div>
-        {esRec && (
-          <>
-            <select value={x.estado || 'cuarentena'} onChange={e => cambiarEstadoIntercambio(x, e.target.value)}
-              style={{ marginTop: 4, width: '100%', boxSizing: 'border-box', background: est.bg, color: est.color, fontWeight: 700, border: `1px solid ${est.color}`, borderRadius: 8, padding: 6 }}>
-              {Object.entries(INT_ESTADOS).map(([k, val]) => <option key={k} value={k}>{val.icon} {val.label}</option>)}
-            </select>
-            {x.estado_fecha && <small style={{ color: '#7a7060' }}>{est.corto} desde {new Date(x.estado_fecha).toLocaleDateString()}</small>}
-          </>
-        )}
       </div>
     )
   }
@@ -203,13 +224,13 @@ export default function IntercambiosView(props) {
                 <div className="admin-item-info" style={{ width: '100%' }}>
                   <div className="card-title-row" onClick={() => toggleCard(key)} style={{ cursor: 'pointer' }}>
                     <strong>{abierto ? '▾' : '▸'} 🔄 {folioInt(i)} — {i.contacto || 'Sin nombre'}</strong>
-                    <div style={{ fontSize: 12, color: '#7a7060' }}>{fechaDe(i)} · {ent.length} entregada{ent.length === 1 ? '' : 's'} · {rec.length} recibida{rec.length === 1 ? '' : 's'}{resumen ? ` · ${resumen}` : ''}</div>
+                    <div style={{ fontSize: 12, color: '#7a7060' }}>{fechaDe(i)} · {ent.length} entregada{ent.length === 1 ? '' : 's'} · {rec.length} recibida{rec.length === 1 ? '' : 's'}{resumen ? ` · ${resumen}` : ''}{rec.some(enAlerta) ? ' · ⚠️ 3 meses en cuarentena' : ''}</div>
                   </div>
                   {i.nota && <p style={{ margin: '8px 0 0', fontSize: 13, color: '#5a5040' }}>📝 {i.nota}</p>}
                   <p className="attr-label" style={{ margin: '12px 0 4px' }}>📤 Lo que entregué</p>
-                  {ent.length === 0 ? <small style={{ color: '#7a7060' }}>— nada —</small> : ent.map(x => filaTabla(x))}
+                  {ent.length === 0 ? <small style={{ color: '#7a7060' }}>— nada —</small> : <>{encabezadoTabla('Entregado')}{ent.map(x => filaTabla(x))}</>}
                   <p className="attr-label" style={{ margin: '12px 0 4px' }}>📥 Lo que recibí</p>
-                  {rec.length === 0 ? <small style={{ color: '#7a7060' }}>— nada —</small> : rec.map(x => filaTabla(x))}
+                  {rec.length === 0 ? <small style={{ color: '#7a7060' }}>— nada —</small> : <>{encabezadoTabla('Recibido')}{rec.map(x => filaTabla(x))}</>}
                   <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 10 }}>
                     <button type="button" onClick={() => abrirEditarIntercambio(i)} style={{ background: '#fff', color: '#4a5d3a', border: '1px solid #4a5d3a' }}>✏️ Editar intercambio</button>
                     <button type="button" onClick={() => eliminarIntercambio(i)} style={{ background: '#fff', color: '#b03434', border: '1px solid #b03434' }}>🗑️ Eliminar intercambio</button>
