@@ -3,77 +3,27 @@ import { INT_ESTADOS, INT_SQL, folioInt } from '../utils/intercambios'
 import { coincideBusqueda, normalizarBusqueda } from '../utils/busqueda'
 import { compararPlantasNumeradas, siguienteNumeroPlanta } from '../utils/plantas'
 
+// Los intercambios que ya existían quedan con el visto puesto (ya se hicieron); los nuevos empiezan sin visto.
+const CONF_SQL = 'ALTER TABLE intercambio_items ADD COLUMN IF NOT EXISTS confirmado boolean NOT NULL DEFAULT true;'
+
 export default function IntercambiosView(props) {
   const {
-    abrirEditarIntercambio, abrirNuevoIntercambio, cambiarEntregaIntercambio, cambiarEstadoIntercambio,
+    abrirEditarIntercambio, abrirNuevoIntercambio, cambiarEstadoIntercambio, eliminarItemIntercambio, intConfOk, marcarItemIntercambio,
     categories, crearCategoriaParaIntercambio, eliminarIntercambio, guardarIntercambio, intEstadoFilter, intFocus, intForm, intFormOpen,
     intPicker, intSaving, intSearch, intercambioItems, intercambios, intercambiosOk, lotes,
-    openCards, plants, resolverPlantaFila, seedItems, setIntEstadoFilter, setIntFocus, setIntForm,
+    openCards, plants, resolverPlantaFila, setIntEstadoFilter, setIntFocus, setIntForm,
     setIntFormOpen, setIntPicker, setIntSearch, toggleCard, ventaLotes,
   } = props
 
-  // Las plantas y los lotes de semillas (🌰) se pueden elegir igual en un intercambio
-  const todos = [...plants, ...(seedItems || [])]
-  const coincideItem = (x, t) => coincideBusqueda(x.name, t) || !!(x.isSeed && String(t || '').trim().length >= 3 && normalizarBusqueda('semillas').includes(normalizarBusqueda(String(t).trim())))
   const term = normalizarBusqueda(intSearch.trim())
   const itemsDe = i => intercambioItems.filter(x => x.intercambio_id === i.id)
-  const DIAS_REVISAR = 90 // 3 meses en cuarentena → avisar para revisar
-  const diasEstado = x => (x.estado_fecha ? Math.max(0, Math.floor((Date.now() - new Date(x.estado_fecha).getTime()) / 86400000)) : null)
-  const revisar = x => x.direccion === 'recibido' && (x.estado || 'cuarentena') === 'cuarentena' && diasEstado(x) !== null && diasEstado(x) >= DIAS_REVISAR
-  const textoDias = d => (d === 0 ? 'hoy' : `${d} día${d === 1 ? '' : 's'}`)
   const cuenta = e => intercambioItems.filter(x => x.direccion === 'recibido' && x.estado === e).length
-  const porEntregar = intercambioItems.filter(x => x.direccion === 'entregado' && !x.entregado).length
-  const porRecibir = intercambioItems.filter(x => x.direccion === 'recibido' && !x.entregado).length
-  const casilla = (x, texto) => (
-    <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, marginTop: 4, fontSize: 13, fontWeight: 700, cursor: 'pointer', color: x.entregado ? '#2f6b3a' : '#b06a00' }}>
-      <input type="checkbox" checked={!!x.entregado} onChange={e => cambiarEntregaIntercambio(x, e.target.checked)} style={{ width: 20, height: 20, margin: 0 }} />
-      {texto}
-    </label>
-  )
-  const plantaDe = x => todos.find(q => String(q.id) === String(x.plant_id)) || todos.find(q => normalizarBusqueda(q.name) === normalizarBusqueda(x.plant_name || ''))
-  const filaNombre = x => {
-    const url = (plantaDe(x) || {}).image_url
-    return (
-      <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-        {url
-          ? <img src={url} alt="" loading="lazy" style={{ width: 48, height: 48, objectFit: 'cover', borderRadius: 8, flexShrink: 0, border: '1px solid #ddd' }} />
-          : <div style={{ width: 48, height: 48, borderRadius: 8, flexShrink: 0, border: '1px dashed #ccc', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 22, color: '#bbb' }}>🌱</div>}
-        <span style={{ flex: 1, minWidth: 0 }}>{x.plant_name}</span>
-        <span>× {x.quantity}</span>
-      </div>
-    )
-  }
-  const thI = { padding: '4px', fontSize: 11, fontWeight: 700, color: '#7a7060', textAlign: 'left', borderBottom: '2px solid #d8cfb8' }
-  const tdI = { padding: '6px 4px', borderBottom: '1px solid #eee', verticalAlign: 'middle', fontSize: 14 }
-  const fotoNombre = x => {
-    const url = (plantaDe(x) || {}).image_url
-    return (
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-        {url
-          ? <img src={url} alt="" loading="lazy" style={{ width: 64, height: 64, objectFit: 'cover', borderRadius: 8, border: '1px solid #ddd', display: 'block' }} />
-          : <div style={{ width: 64, height: 64, borderRadius: 8, border: '1px dashed #ccc', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 26, color: '#bbb' }}>🌱</div>}
-        <span style={{ fontSize: 12.5, lineHeight: 1.2, fontWeight: 600, color: '#3b3b32' }}>{String(x.plant_id).startsWith('seed:') ? '🌰 ' : ''}{x.plant_name}{Number(x.quantity) !== 1 && <span style={{ fontWeight: 400, color: '#7a7060' }}> × {x.quantity}</span>}</span>
-      </div>
-    )
-  }
-  const fotoCelda = x => {
-    const url = (plantaDe(x) || {}).image_url
-    return url
-      ? <img src={url} alt="" loading="lazy" style={{ width: 48, height: 48, objectFit: 'cover', borderRadius: 8, border: '1px solid #ddd', display: 'block' }} />
-      : <div style={{ width: 48, height: 48, borderRadius: 8, border: '1px dashed #ccc', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 22, color: '#bbb' }}>🌱</div>
-  }
-  const checkCelda = (x, etiqueta) => (
-    <input type="checkbox" aria-label={etiqueta} checked={!!x.entregado} onChange={e => cambiarEntregaIntercambio(x, e.target.checked)} style={{ width: 24, height: 24, margin: 0 }} />
-  )
   const fechaDe = i => (i.fecha ? new Date(`${i.fecha}T12:00:00`).toLocaleDateString() : '')
   const filtrados = intercambios.filter(i => {
     const its = itemsDe(i)
-    if (intEstadoFilter === 'revisar') { if (!its.some(revisar)) return false }
-    else if (intEstadoFilter === 'por_entregar') { if (!its.some(x => x.direccion === 'entregado' && !x.entregado)) return false }
-    else if (intEstadoFilter === 'por_recibir') { if (!its.some(x => x.direccion === 'recibido' && !x.entregado)) return false }
-    else if (intEstadoFilter !== 'all' && !its.some(x => x.direccion === 'recibido' && x.estado === intEstadoFilter)) return false
+    if (intEstadoFilter !== 'all' && !its.some(x => x.direccion === 'recibido' && x.estado === intEstadoFilter)) return false
     if (!term) return true
-    return [folioInt(i), i.contacto, i.nota, ...its.map(x => x.plant_name)].some(t => normalizarBusqueda(t).includes(term))
+    return [folioInt(i), i.contacto, i.nota, ...its.map(x => { const q = plants.find(w => String(w.id) === String(x.plant_id)); return q ? q.name : x.plant_name })].some(t => normalizarBusqueda(t).includes(term))
   })
   const chip = (key, texto) => (
     <button key={key} type="button" onClick={() => setIntEstadoFilter(key)}
@@ -81,6 +31,47 @@ export default function IntercambiosView(props) {
       {texto}
     </button>
   )
+  // Títulos de las columnas del formulario (foto · nombre · cantidad · visto · quitar)
+  const encabezadoForm = texto => (
+    <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 6, fontSize: 11, color: '#7a7060', margin: '0 0 2px' }}>
+      <span style={{ marginRight: 'auto' }}>Foto y nombre</span>
+      <span style={{ width: 62, textAlign: 'center' }}>Cant.</span>
+      {intConfOk && <span style={{ width: 24, textAlign: 'center' }}>{texto}</span>}
+      <span style={{ width: 28 }} />
+    </div>
+  )
+  // Una fila de la tabla de un intercambio guardado: foto · nombre · cantidad · visto · quitar (y el estado si es recibida)
+  const filaTabla = x => {
+    const pl = plants.find(q => String(q.id) === String(x.plant_id))
+    const est = INT_ESTADOS[x.estado] || INT_ESTADOS.cuarentena
+    const esRec = x.direccion === 'recibido'
+    return (
+      <div key={x.id} style={{ padding: '6px 0', borderBottom: '1px solid #eee' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+          {pl && pl.image_url
+            ? <img src={pl.image_url} alt="" loading="lazy" style={{ width: 44, height: 44, objectFit: 'cover', borderRadius: 8, flexShrink: 0, border: '1px solid #ddd' }} />
+            : <div style={{ width: 44, height: 44, borderRadius: 8, flexShrink: 0, border: '1px dashed #ccc', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#bbb' }}>🌱</div>}
+          <span style={{ flex: 1, minWidth: 0, overflowWrap: 'anywhere' }}>{pl ? pl.name : x.plant_name}</span>
+          <span style={{ flexShrink: 0 }}>× {x.quantity}</span>
+          {intConfOk && (
+            <input type="checkbox" checked={x.confirmado !== false} onChange={e => marcarItemIntercambio(x, e.target.checked)}
+              aria-label={esRec ? 'Ya recibida' : 'Ya entregada'} title={esRec ? 'Ya la recibí' : 'Ya la entregué'} style={{ width: 24, height: 24, flexShrink: 0, accentColor: '#4a5d3a' }} />
+          )}
+          <button type="button" aria-label="Quitar planta del intercambio" onClick={() => eliminarItemIntercambio(x)}
+            style={{ width: 28, border: 'none', background: 'none', boxShadow: 'none', padding: 0, minHeight: 0, fontSize: 16, color: '#b03434', cursor: 'pointer', flexShrink: 0 }}>✕</button>
+        </div>
+        {esRec && (
+          <>
+            <select value={x.estado || 'cuarentena'} onChange={e => cambiarEstadoIntercambio(x, e.target.value)}
+              style={{ marginTop: 4, width: '100%', boxSizing: 'border-box', background: est.bg, color: est.color, fontWeight: 700, border: `1px solid ${est.color}`, borderRadius: 8, padding: 6 }}>
+              {Object.entries(INT_ESTADOS).map(([k, val]) => <option key={k} value={k}>{val.icon} {val.label}</option>)}
+            </select>
+            {x.estado_fecha && <small style={{ color: '#7a7060' }}>{est.corto} desde {new Date(x.estado_fecha).toLocaleDateString()}</small>}
+          </>
+        )}
+      </div>
+    )
+  }
   const lineaForm = (lado, r, idx) => {
     const pl = resolverPlantaFila(r)
     const setRow = patch => setIntForm(f => ({ ...f, [lado]: f[lado].map((x, j) => (j === idx ? { ...x, ...patch } : x)) }))
@@ -93,14 +84,14 @@ export default function IntercambiosView(props) {
           // al editar, lo que esta misma línea ya entregó cuenta como disponible
           const disp = (Number(pl.stock) || 0) + (r.itemId && r.origPlantId === String(pl.id) ? (Number(r.origQty) || 0) : 0)
           if (disp < (Number(r.qty) || 0)) { pista = `⚠️ Solo tienes ${disp} disponible${disp === 1 ? '' : 's'}`; colorPista = '#b03434' }
-          else pista = `${pl.isSeed ? '🌰 Semillas · ' : ''}Stock: ${pl.stock || 0}${r.itemId ? ` (+${Number(r.origQty) || 0} de este intercambio)` : ''}`
+          else pista = `Stock: ${pl.stock || 0}${r.itemId ? ` (+${Number(r.origQty) || 0} de este intercambio)` : ''}`
         }
-      } else pista = pl ? (pl.isSeed ? `🌰 Las semillas se suman a este lote (stock ${pl.stock || 0}).` : `Ya existe (stock ${pl.stock || 0}). Lo recibido no se suma hasta que quede Establecida.`) : r.esSemilla ? `🌰 Se crea un lote de semillas nuevo con ${Number(r.qty) || 0} semillas.${r.file ? ' Con foto ✓' : ' Toca "🖼️ Foto" para subirla.'}` : `🌱 Planta nueva: se crea oculta y sin stock.${r.file ? ' Con foto ✓' : ' Toca "🖼️ Foto" para subirla desde tu celular.'}`
+      } else pista = pl ? `Ya existe (stock ${pl.stock || 0}). Lo recibido no se suma hasta que quede Establecida.` : `🌱 Planta nueva: se crea oculta y sin stock.${r.file ? ' Con foto ✓' : ' Toca "🖼️ Foto" para subirla desde tu celular.'}`
     }
     const clave = `${lado}-${idx}`
     const escrito = r.name.trim()
     const sugerencias = (intFocus === clave && escrito && !(pl && normalizarBusqueda(pl.name) === normalizarBusqueda(escrito)))
-      ? todos.filter(x => coincideItem(x, escrito)).sort(compararPlantasNumeradas).slice(0, 40)
+      ? plants.filter(x => coincideBusqueda(x.name, escrito)).sort(compararPlantasNumeradas).slice(0, 40)
       : []
     const miniatura = (pl2, size) => (pl2 && pl2.image_url
       ? <img src={pl2.image_url} alt="" loading="lazy" style={{ width: size, height: size, objectFit: 'cover', borderRadius: 8, flexShrink: 0, border: '1px solid #ddd' }} />
@@ -109,7 +100,7 @@ export default function IntercambiosView(props) {
       <div key={idx} style={{ position: 'relative', display: 'flex', gap: 6, alignItems: 'center', marginBottom: 8, flexWrap: 'wrap' }}>
         {pl ? miniatura(pl, 40) : (r.file ? <img src={URL.createObjectURL(r.file)} alt="" style={{ width: 40, height: 40, objectFit: 'cover', borderRadius: 8, flexShrink: 0, border: '1px solid #ddd' }} /> : null)}
         <input placeholder={lado === 'entregados' ? 'Planta que entregas' : 'Planta que recibes'} value={r.name}
-          onChange={e => setRow({ name: e.target.value, seedBatchId: null })}
+          onChange={e => setRow({ name: e.target.value })}
           onFocus={() => setIntFocus(clave)}
           onBlur={() => setTimeout(() => setIntFocus(f => (f === clave ? null : f)), 200)}
           style={{ flex: '1 1 130px', minWidth: 0, boxSizing: 'border-box' }} />
@@ -123,6 +114,10 @@ export default function IntercambiosView(props) {
           </label>
         )}
         <input type="number" inputMode="numeric" min="1" value={r.qty} onChange={e => setRow({ qty: e.target.value })} style={{ width: 62, boxSizing: 'border-box' }} aria-label="Cantidad" />
+        {intConfOk && (
+          <input type="checkbox" checked={!!r.ok} onChange={e => setRow({ ok: e.target.checked })} aria-label={lado === 'entregados' ? 'Ya entregada' : 'Ya recibida'}
+            title={lado === 'entregados' ? 'Marca cuando ya la entregaste' : 'Marca cuando ya la recibiste'} style={{ width: 24, height: 24, flexShrink: 0, accentColor: '#4a5d3a' }} />
+        )}
         <button type="button" aria-label="Quitar fila" onClick={() => setIntForm(f => ({ ...f, [lado]: f[lado].filter((_, j) => j !== idx) }))}
           style={{ width: 28, border: 'none', background: 'none', boxShadow: 'none', padding: 0, minHeight: 0, fontSize: 16, color: '#b03434', cursor: 'pointer' }}>✕</button>
         {sugerencias.length > 0 && (
@@ -130,40 +125,28 @@ export default function IntercambiosView(props) {
             {sugerencias.map(x => (
               <button key={x.id} type="button"
                 onMouseDown={e => e.preventDefault()}
-                onClick={() => { setRow({ name: x.name, seedBatchId: x.isSeed ? x.seedBatchId : null }); setIntFocus(null) }}
+                onClick={() => { setRow({ name: x.name }); setIntFocus(null) }}
                 style={{ display: 'flex', alignItems: 'center', gap: 10, width: '100%', textAlign: 'left', background: '#fff', border: 'none', borderBottom: '1px solid #f0eadb', borderRadius: 0, boxShadow: 'none', padding: '6px 8px', minHeight: 0, color: '#3b3b32', cursor: 'pointer' }}>
                 {miniatura(x, 44)}
                 <span style={{ display: 'flex', flexDirection: 'column', minWidth: 0 }}>
                   <span style={{ fontWeight: 600, fontSize: 14, lineHeight: 1.2 }}>{x.name}</span>
-                  <small style={{ color: '#7a7060' }}>{x.isSeed ? '🌰 ' : ''}Stock {x.stock || 0}</small>
+                  <small style={{ color: '#7a7060' }}>Stock {x.stock || 0}</small>
                 </span>
               </button>
             ))}
           </div>
         )}
         {pista && <small style={{ flex: '1 0 100%', color: colorPista }}>{pista}</small>}
-        {r.name.trim() && (
-          <label style={{ flex: '1 0 100%', display: 'flex', alignItems: 'center', gap: 8, fontSize: 14, fontWeight: 700, cursor: 'pointer', color: r.entregado ? '#2f6b3a' : '#b06a00' }}>
-            <input type="checkbox" checked={!!r.entregado} onChange={e => setRow({ entregado: e.target.checked })} style={{ width: 22, height: 22, margin: 0 }} />
-            {lado === 'entregados' ? (r.entregado ? '✅ Ya la entregué' : 'Ya la entregué') : (r.entregado ? '✅ Ya la recibí' : 'Ya la recibí')}
-          </label>
-        )}
         {lado === 'recibidos' && !pl && r.name.trim() && (
           <div style={{ flex: '1 0 100%', display: 'flex', gap: 6, alignItems: 'center' }}>
             <select value={r.category_id || ''} onChange={e => setRow({ category_id: e.target.value })} aria-label="Categoría de la planta nueva"
               style={{ flex: '1 1 0', minWidth: 0, boxSizing: 'border-box', padding: '8px', borderRadius: 6 }}>
-              <option value="">{r.esSemilla ? 'Categoría (obligatoria)' : 'Categoría (opcional)'}</option>
+              <option value="">Categoría (opcional)</option>
               {categories.map(c => <option key={c.id} value={c.id}>{c.emoji ? `${c.emoji} ` : ''}{c.name}</option>)}
             </select>
             <button type="button" onClick={() => crearCategoriaParaIntercambio(lado, idx)}
               style={{ flexShrink: 0, padding: '8px 10px', fontSize: 13, minHeight: 0, borderRadius: 6, cursor: 'pointer' }}>➕ Nueva</button>
           </div>
-        )}
-        {lado === 'recibidos' && !pl && r.name.trim() && (
-          <label style={{ flex: '1 0 100%', display: 'flex', alignItems: 'center', gap: 8, fontSize: 14, fontWeight: 700, cursor: 'pointer', color: '#5B4636' }}>
-            <input type="checkbox" checked={!!r.esSemilla} onChange={e => setRow({ esSemilla: e.target.checked })} style={{ width: 22, height: 22, margin: 0 }} />
-            🌰 Son semillas (crear un lote de semillas)
-          </label>
         )}
         {(() => {
           if (!r.name.trim() || (pl && normalizarBusqueda(pl.name) === normalizarBusqueda(r.name))) return null
@@ -189,21 +172,19 @@ export default function IntercambiosView(props) {
           <button type="button" onClick={() => { if (navigator.clipboard) navigator.clipboard.writeText(INT_SQL).then(() => alert('SQL copiado.')) }}>📋 Copiar SQL</button>
         </div>
       )}
+      {intercambiosOk && !intConfOk && (
+        <div style={{ background: '#fff8e1', border: '1px solid #e0c97a', borderRadius: 10, padding: 10, marginBottom: 8, fontSize: 13 }}>
+          Para usar la casilla de visto (entregada / recibida), pega esto una sola vez en Supabase → SQL Editor y toca Run:
+          <pre style={{ fontSize: 11, whiteSpace: 'pre-wrap', background: '#fff', padding: 6, borderRadius: 8, border: '1px solid #eee', margin: '6px 0' }}>{CONF_SQL}</pre>
+          <button type="button" onClick={() => { if (navigator.clipboard) navigator.clipboard.writeText(CONF_SQL).then(() => alert('SQL copiado.')) }}>📋 Copiar SQL</button>
+        </div>
+      )}
       {intercambiosOk && (
         <>
           <button type="button" className="save-note-btn-inline" onClick={abrirNuevoIntercambio} style={{ marginBottom: 8 }}>➕ Nuevo intercambio</button>
-          <div style={{ position: 'relative', marginBottom: 8 }}>
-            <input className="order-search" placeholder="🔍 Folio, persona o planta…" value={intSearch} onChange={e => setIntSearch(e.target.value)} style={{ width: '100%', boxSizing: 'border-box', margin: 0, paddingRight: 44 }} />
-            {intSearch && (
-              <button type="button" aria-label="Borrar búsqueda" onClick={() => setIntSearch('')}
-                style={{ position: 'absolute', right: 6, top: '50%', transform: 'translateY(-50%)', width: 34, height: 34, minHeight: 0, padding: 0, border: 'none', background: 'none', boxShadow: 'none', fontSize: 20, color: '#7a7060', cursor: 'pointer' }}>✕</button>
-            )}
-          </div>
+          <input className="order-search" placeholder="🔍 Folio, persona o planta…" value={intSearch} onChange={e => setIntSearch(e.target.value)} style={{ width: '100%', boxSizing: 'border-box', marginBottom: 8 }} />
           <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 10 }}>
             {chip('all', 'Todos')}
-            {chip('por_entregar', `📤 Por entregar (${porEntregar})`)}
-            {chip('por_recibir', `📥 Por recibir (${porRecibir})`)}
-            {chip('revisar', `⚠️ Revisar (${intercambioItems.filter(revisar).length})`)}
             {chip('cuarentena', `🌱 En cuarentena (${cuenta('cuarentena')})`)}
             {chip('establecida', `✅ Establecidas (${cuenta('establecida')})`)}
             {chip('baja', `🥀 Bajas (${cuenta('baja')})`)}
@@ -213,8 +194,6 @@ export default function IntercambiosView(props) {
             const its = itemsDe(i)
             const ent = its.filter(x => x.direccion === 'entregado')
             const rec = its.filter(x => x.direccion === 'recibido')
-            const pendEnt = ent.filter(x => !x.entregado).length
-            const pendRec = rec.filter(x => !x.entregado).length
             const key = `int-${i.id}`
             const abierto = openCards.has(key)
             const resumen = Object.keys(INT_ESTADOS).map(e => ({ e, n: rec.filter(x => (x.estado || 'cuarentena') === e).length })).filter(x => x.n > 0).map(x => `${INT_ESTADOS[x.e].icon} ${x.n}`).join(' ')
@@ -224,54 +203,13 @@ export default function IntercambiosView(props) {
                 <div className="admin-item-info" style={{ width: '100%' }}>
                   <div className="card-title-row" onClick={() => toggleCard(key)} style={{ cursor: 'pointer' }}>
                     <strong>{abierto ? '▾' : '▸'} 🔄 {folioInt(i)} — {i.contacto || 'Sin nombre'}</strong>
-                    <div style={{ fontSize: 12, color: '#7a7060' }}>{fechaDe(i)} · {ent.length} entregada{ent.length === 1 ? '' : 's'} · {rec.length} recibida{rec.length === 1 ? '' : 's'}{resumen ? ` · ${resumen}` : ''}{rec.filter(revisar).length ? ` · ⚠️ ${rec.filter(revisar).length} para revisar` : ''}{(pendEnt || pendRec) ? ` · ⏳${pendEnt ? ` ${pendEnt} por entregar` : ''}${pendRec ? ` ${pendRec} por recibir` : ''}` : ''}</div>
+                    <div style={{ fontSize: 12, color: '#7a7060' }}>{fechaDe(i)} · {ent.length} entregada{ent.length === 1 ? '' : 's'} · {rec.length} recibida{rec.length === 1 ? '' : 's'}{resumen ? ` · ${resumen}` : ''}</div>
                   </div>
                   {i.nota && <p style={{ margin: '8px 0 0', fontSize: 13, color: '#5a5040' }}>📝 {i.nota}</p>}
-                  <p className="attr-label" style={{ margin: '12px 0 4px', color: '#14A89E', fontWeight: 700 }}>📤 Lo que entregué</p>
-                  {ent.length === 0 ? <small style={{ color: '#7a7060' }}>— nada —</small> : (
-                    <table style={{ width: '100%', borderCollapse: 'collapse', tableLayout: 'fixed' }}>
-                      <colgroup><col /><col style={{ width: 84 }} /></colgroup>
-                      <thead><tr><th style={thI}>Planta</th><th style={{ ...thI, textAlign: 'center' }}>Entregada</th></tr></thead>
-                      <tbody>
-                        {ent.map(x => (
-                          <tr key={x.id} style={{ background: x.entregado ? '#EEF5E6' : 'transparent' }}>
-                            <td style={tdI}>{fotoNombre(x)}</td>
-                            <td style={{ ...tdI, textAlign: 'center' }}>{checkCelda(x, 'Entregada')}</td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  )}
-                  <p className="attr-label" style={{ margin: '12px 0 4px', color: '#14A89E', fontWeight: 700 }}>📥 Lo que recibí</p>
-                  {rec.length === 0 ? <small style={{ color: '#7a7060' }}>— nada —</small> : (
-                    <table style={{ width: '100%', borderCollapse: 'collapse', tableLayout: 'fixed' }}>
-                      <colgroup><col style={{ width: 104 }} /><col style={{ width: 64 }} /><col /></colgroup>
-                      <thead><tr><th style={thI}>Planta</th><th style={{ ...thI, textAlign: 'center' }}>Recibido</th><th style={thI}>Estado</th></tr></thead>
-                      <tbody>
-                        {rec.map(x => {
-                          const est = INT_ESTADOS[x.estado] || INT_ESTADOS.cuarentena
-                          const dias = diasEstado(x)
-                          const enCuarentena = (x.estado || 'cuarentena') === 'cuarentena'
-                          const alerta = revisar(x)
-                          return (
-                            <tr key={x.id} style={{ background: alerta ? '#FDECEA' : (x.entregado ? '#EEF5E6' : 'transparent') }}>
-                              <td style={tdI}>{fotoNombre(x)}</td>
-                              <td style={{ ...tdI, textAlign: 'center' }}>{checkCelda(x, 'Recibida')}</td>
-                              <td style={tdI}>
-                                <select value={x.estado || 'cuarentena'} onChange={e => cambiarEstadoIntercambio(x, e.target.value)}
-                                  style={{ width: '100%', boxSizing: 'border-box', background: est.bg, color: est.color, fontWeight: 700, fontSize: 11, border: `1px solid ${est.color}`, borderRadius: 8, padding: '5px 0' }}>
-                                  {Object.entries(INT_ESTADOS).map(([k, v]) => <option key={k} value={k}>{v.icon} {v.corto || v.label}</option>)}
-                                </select>
-                                {dias !== null && (enCuarentena
-                                  ? <small style={{ display: 'block', marginTop: 2, fontSize: 12, fontWeight: 700, color: alerta ? '#b03434' : '#7a7060' }}>{alerta ? '⚠️ ' : '⏱ '}{textoDias(dias)}{alerta ? ' · revisar si ya sale de cuarentena' : ''}</small>
-                                  : <small style={{ display: 'block', marginTop: 2, fontSize: 11, color: '#7a7060' }}>desde {new Date(x.estado_fecha).toLocaleDateString()}</small>)}
-                              </td>
-                            </tr>
-                          )
-                        })}
-                      </tbody>
-                    </table>
-                  )}
+                  <p className="attr-label" style={{ margin: '12px 0 4px' }}>📤 Lo que entregué</p>
+                  {ent.length === 0 ? <small style={{ color: '#7a7060' }}>— nada —</small> : ent.map(x => filaTabla(x))}
+                  <p className="attr-label" style={{ margin: '12px 0 4px' }}>📥 Lo que recibí</p>
+                  {rec.length === 0 ? <small style={{ color: '#7a7060' }}>— nada —</small> : rec.map(x => filaTabla(x))}
                   <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 10 }}>
                     <button type="button" onClick={() => abrirEditarIntercambio(i)} style={{ background: '#fff', color: '#4a5d3a', border: '1px solid #4a5d3a' }}>✏️ Editar intercambio</button>
                     <button type="button" onClick={() => eliminarIntercambio(i)} style={{ background: '#fff', color: '#b03434', border: '1px solid #b03434' }}>🗑️ Eliminar intercambio</button>
@@ -285,12 +223,12 @@ export default function IntercambiosView(props) {
 
       {intPicker && createPortal(
         (() => {
-          const lista = todos
-            .filter(x => coincideItem(x, intPicker.term))
+          const lista = plants
+            .filter(x => coincideBusqueda(x.name, intPicker.term))
             .sort(compararPlantasNumeradas)
           const elegir = x => {
             const { lado, idx } = intPicker
-            setIntForm(f => ({ ...f, [lado]: f[lado].map((q, j) => (j === idx ? { ...q, name: x.name, seedBatchId: x.isSeed ? x.seedBatchId : null } : q)) }))
+            setIntForm(f => ({ ...f, [lado]: f[lado].map((q, j) => (j === idx ? { ...q, name: x.name } : q)) }))
             setIntPicker(null)
           }
           return (
@@ -298,7 +236,7 @@ export default function IntercambiosView(props) {
               style={{ position: 'fixed', inset: 0, zIndex: 3100, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
               <div className="free-note-modal" onClick={e => e.stopPropagation()} style={{ maxWidth: 520, width: '100%', height: '88vh', display: 'flex', flexDirection: 'column' }}>
                 <div className="free-note-modal-header">
-                  <h4>📋 Mis plantas y semillas ({lista.length})</h4>
+                  <h4>📋 Mis plantas ({lista.length})</h4>
                   <button type="button" className="modal-close-btn" onClick={() => setIntPicker(null)}>✕</button>
                 </div>
                 <input autoFocus className="order-search" placeholder="🔍 Buscar por nombre…" value={intPicker.term}
@@ -313,7 +251,7 @@ export default function IntercambiosView(props) {
                         ? <img src={x.image_url} alt="" loading="lazy" style={{ width: '100%', aspectRatio: '1', objectFit: 'cover', borderRadius: 8 }} />
                         : <div style={{ width: '100%', aspectRatio: '1', borderRadius: 8, border: '1px dashed #ccc', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 26, color: '#bbb' }}>🌱</div>}
                       <span style={{ fontSize: 12, fontWeight: 600, lineHeight: 1.15, textAlign: 'center', display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}>{x.name}</span>
-                      <small style={{ color: '#7a7060' }}>{x.isSeed ? '🌰 ' : ''}Stock {x.stock || 0}</small>
+                      <small style={{ color: '#7a7060' }}>Stock {x.stock || 0}</small>
                     </button>
                   ))}
                   {lista.length > 150 && <p className="status-msg" style={{ gridColumn: '1 / -1' }}>Mostrando 150. Escribe para acotar la búsqueda.</p>}
@@ -373,12 +311,14 @@ export default function IntercambiosView(props) {
             <input placeholder="Nota (opcional)" value={intForm.nota} onChange={e => setIntForm(f => ({ ...f, nota: e.target.value }))} style={{ width: '100%', boxSizing: 'border-box', marginBottom: 6 }} />
 
             <p style={{ margin: '12px 2px 6px', fontSize: 13, fontWeight: 700, color: '#5B4636' }}>📤 Lo que entregué <span style={{ fontWeight: 400, color: '#7a7060' }}>(sale del stock)</span></p>
+            {encabezadoForm('Entregada')}
             {intForm.entregados.map((r, idx) => lineaForm('entregados', r, idx))}
-            <button type="button" onClick={() => setIntForm(f => ({ ...f, entregados: [...f.entregados, { name: '', qty: 1 }] }))} style={{ padding: '6px 12px', fontSize: 13, minHeight: 0 }}>➕ Agregar planta</button>
+            <button type="button" onClick={() => setIntForm(f => ({ ...f, entregados: [...f.entregados, { name: '', qty: 1, ok: false }] }))} style={{ padding: '6px 12px', fontSize: 13, minHeight: 0 }}>➕ Agregar planta</button>
 
             <p style={{ margin: '16px 2px 6px', fontSize: 13, fontWeight: 700, color: '#5B4636' }}>📥 Lo que recibí <span style={{ fontWeight: 400, color: '#7a7060' }}>(entra en cuarentena)</span></p>
+            {encabezadoForm('Recibida')}
             {intForm.recibidos.map((r, idx) => lineaForm('recibidos', r, idx))}
-            <button type="button" onClick={() => setIntForm(f => ({ ...f, recibidos: [...f.recibidos, { name: '', qty: 1 }] }))} style={{ padding: '6px 12px', fontSize: 13, minHeight: 0 }}>➕ Agregar planta</button>
+            <button type="button" onClick={() => setIntForm(f => ({ ...f, recibidos: [...f.recibidos, { name: '', qty: 1, ok: false }] }))} style={{ padding: '6px 12px', fontSize: 13, minHeight: 0 }}>➕ Agregar planta</button>
 
             <div style={{ display: 'flex', gap: 8, marginTop: 16 }}>
               <button type="button" onClick={() => setIntFormOpen(false)}>Cancelar</button>
