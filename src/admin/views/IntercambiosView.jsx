@@ -212,7 +212,7 @@ export default function IntercambiosView(props) {
                     <div style={{ fontSize: 12, color: '#7a7060' }}>{fechaDe(i)} · {ent.length} entregada{ent.length === 1 ? '' : 's'} · {rec.length} recibida{rec.length === 1 ? '' : 's'}{resumen ? ` · ${resumen}` : ''}{rec.filter(revisar).length ? ` · ⚠️ ${rec.filter(revisar).length} para revisar` : ''}{(pendEnt || pendRec) ? ` · ⏳${pendEnt ? ` ${pendEnt} por entregar` : ''}${pendRec ? ` ${pendRec} por recibir` : ''}` : ''}</div>
                   </div>
                   {i.nota && <p style={{ margin: '8px 0 0', fontSize: 13, color: '#5a5040' }}>📝 {i.nota}</p>}
-                  <p className="attr-label" style={{ margin: '12px 0 4px' }}>📤 Lo que entregué</p>
+                  <p className="attr-label" style={{ margin: '12px 0 4px', color: '#14A89E', fontWeight: 700 }}>📤 Lo que entregué</p>
                   {ent.length === 0 ? <small style={{ color: '#7a7060' }}>— nada —</small> : (
                     <table style={{ width: '100%', borderCollapse: 'collapse', tableLayout: 'fixed' }}>
                       <colgroup><col /><col style={{ width: 84 }} /></colgroup>
@@ -227,11 +227,11 @@ export default function IntercambiosView(props) {
                       </tbody>
                     </table>
                   )}
-                  <p className="attr-label" style={{ margin: '12px 0 4px' }}>📥 Lo que recibí</p>
+                  <p className="attr-label" style={{ margin: '12px 0 4px', color: '#14A89E', fontWeight: 700 }}>📥 Lo que recibí</p>
                   {rec.length === 0 ? <small style={{ color: '#7a7060' }}>— nada —</small> : (
                     <table style={{ width: '100%', borderCollapse: 'collapse', tableLayout: 'fixed' }}>
-                      <colgroup><col style={{ width: 118 }} /><col style={{ width: 54 }} /><col /></colgroup>
-                      <thead><tr><th style={thI}>Planta</th><th style={{ ...thI, textAlign: 'center' }}>Visto</th><th style={thI}>Estado</th></tr></thead>
+                      <colgroup><col style={{ width: 104 }} /><col style={{ width: 64 }} /><col /></colgroup>
+                      <thead><tr><th style={thI}>Planta</th><th style={{ ...thI, textAlign: 'center' }}>Recibido</th><th style={thI}>Estado</th></tr></thead>
                       <tbody>
                         {rec.map(x => {
                           const est = INT_ESTADOS[x.estado] || INT_ESTADOS.cuarentena
@@ -244,7 +244,7 @@ export default function IntercambiosView(props) {
                               <td style={{ ...tdI, textAlign: 'center' }}>{checkCelda(x, 'Recibida')}</td>
                               <td style={tdI}>
                                 <select value={x.estado || 'cuarentena'} onChange={e => cambiarEstadoIntercambio(x, e.target.value)}
-                                  style={{ width: '100%', boxSizing: 'border-box', background: est.bg, color: est.color, fontWeight: 700, fontSize: 12, border: `1px solid ${est.color}`, borderRadius: 8, padding: '5px 2px' }}>
+                                  style={{ width: '100%', boxSizing: 'border-box', background: est.bg, color: est.color, fontWeight: 700, fontSize: 11, border: `1px solid ${est.color}`, borderRadius: 8, padding: '5px 0' }}>
                                   {Object.entries(INT_ESTADOS).map(([k, v]) => <option key={k} value={k}>{v.icon} {v.corto || v.label}</option>)}
                                 </select>
                                 {dias !== null && (enCuarentena
