@@ -5604,7 +5604,7 @@ function Admin() {
 
               <SeedSheetModal {...{
                 addSeedBatchPhoto, anotarGerminacion, assignableCategories, categories, decrementos,
-                openSbNote, plants, renderVentasConEstado, seedBatchEvents, seedBatches, seedSheetId,
+                intercambioItems, openSbNote, plants, renderVentasConEstado, seedBatchEvents, seedBatches, seedSheetId,
                 seedSheetMenuOpen, seedSheetSection, sellSeedBatch, sembrarSemillas, setIngresosSubTab,
                 setReplanteoForm, setSeedSheetId, setSeedSheetMenuOpen, setSeedSheetSection,
                 setSeedVentasFilter, setView, toggleDecrementoFlag, toggleSeedBatchEnVenta,
