@@ -5,7 +5,7 @@ import { compararPlantasNumeradas, siguienteNumeroPlanta } from '../utils/planta
 
 export default function IntercambiosView(props) {
   const {
-    abrirEditarIntercambio, abrirNuevoIntercambio, cambiarEstadoIntercambio,
+    abrirEditarIntercambio, abrirNuevoIntercambio, cambiarEntregaIntercambio, cambiarEstadoIntercambio,
     categories, crearCategoriaParaIntercambio, eliminarIntercambio, guardarIntercambio, intEstadoFilter, intFocus, intForm, intFormOpen,
     intPicker, intSaving, intSearch, intercambioItems, intercambios, intercambiosOk, lotes,
     openCards, plants, resolverPlantaFila, setIntEstadoFilter, setIntFocus, setIntForm,
@@ -15,10 +15,20 @@ export default function IntercambiosView(props) {
   const term = normalizarBusqueda(intSearch.trim())
   const itemsDe = i => intercambioItems.filter(x => x.intercambio_id === i.id)
   const cuenta = e => intercambioItems.filter(x => x.direccion === 'recibido' && x.estado === e).length
+  const porEntregar = intercambioItems.filter(x => x.direccion === 'entregado' && !x.entregado).length
+  const porRecibir = intercambioItems.filter(x => x.direccion === 'recibido' && !x.entregado).length
+  const casilla = (x, texto) => (
+    <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, marginTop: 4, fontSize: 13, fontWeight: 700, cursor: 'pointer', color: x.entregado ? '#2f6b3a' : '#b06a00' }}>
+      <input type="checkbox" checked={!!x.entregado} onChange={e => cambiarEntregaIntercambio(x, e.target.checked)} style={{ width: 20, height: 20, margin: 0 }} />
+      {texto}
+    </label>
+  )
   const fechaDe = i => (i.fecha ? new Date(`${i.fecha}T12:00:00`).toLocaleDateString() : '')
   const filtrados = intercambios.filter(i => {
     const its = itemsDe(i)
-    if (intEstadoFilter !== 'all' && !its.some(x => x.direccion === 'recibido' && x.estado === intEstadoFilter)) return false
+    if (intEstadoFilter === 'por_entregar') { if (!its.some(x => x.direccion === 'entregado' && !x.entregado)) return false }
+    else if (intEstadoFilter === 'por_recibir') { if (!its.some(x => x.direccion === 'recibido' && !x.entregado)) return false }
+    else if (intEstadoFilter !== 'all' && !its.some(x => x.direccion === 'recibido' && x.estado === intEstadoFilter)) return false
     if (!term) return true
     return [folioInt(i), i.contacto, i.nota, ...its.map(x => x.plant_name)].some(t => normalizarBusqueda(t).includes(term))
   })
@@ -130,6 +140,8 @@ export default function IntercambiosView(props) {
           <input className="order-search" placeholder="🔍 Folio, persona o planta…" value={intSearch} onChange={e => setIntSearch(e.target.value)} style={{ width: '100%', boxSizing: 'border-box', marginBottom: 8 }} />
           <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 10 }}>
             {chip('all', 'Todos')}
+            {chip('por_entregar', `📤 Por entregar (${porEntregar})`)}
+            {chip('por_recibir', `📥 Por recibir (${porRecibir})`)}
             {chip('cuarentena', `🌱 En cuarentena (${cuenta('cuarentena')})`)}
             {chip('establecida', `✅ Establecidas (${cuenta('establecida')})`)}
             {chip('baja', `🥀 Bajas (${cuenta('baja')})`)}
@@ -139,6 +151,8 @@ export default function IntercambiosView(props) {
             const its = itemsDe(i)
             const ent = its.filter(x => x.direccion === 'entregado')
             const rec = its.filter(x => x.direccion === 'recibido')
+            const pendEnt = ent.filter(x => !x.entregado).length
+            const pendRec = rec.filter(x => !x.entregado).length
             const key = `int-${i.id}`
             const abierto = openCards.has(key)
             const resumen = Object.keys(INT_ESTADOS).map(e => ({ e, n: rec.filter(x => (x.estado || 'cuarentena') === e).length })).filter(x => x.n > 0).map(x => `${INT_ESTADOS[x.e].icon} ${x.n}`).join(' ')
@@ -148,13 +162,14 @@ export default function IntercambiosView(props) {
                 <div className="admin-item-info" style={{ width: '100%' }}>
                   <div className="card-title-row" onClick={() => toggleCard(key)} style={{ cursor: 'pointer' }}>
                     <strong>{abierto ? '▾' : '▸'} 🔄 {folioInt(i)} — {i.contacto || 'Sin nombre'}</strong>
-                    <div style={{ fontSize: 12, color: '#7a7060' }}>{fechaDe(i)} · {ent.length} entregada{ent.length === 1 ? '' : 's'} · {rec.length} recibida{rec.length === 1 ? '' : 's'}{resumen ? ` · ${resumen}` : ''}</div>
+                    <div style={{ fontSize: 12, color: '#7a7060' }}>{fechaDe(i)} · {ent.length} entregada{ent.length === 1 ? '' : 's'} · {rec.length} recibida{rec.length === 1 ? '' : 's'}{resumen ? ` · ${resumen}` : ''}{(pendEnt || pendRec) ? ` · ⏳${pendEnt ? ` ${pendEnt} por entregar` : ''}${pendRec ? ` ${pendRec} por recibir` : ''}` : ''}</div>
                   </div>
                   {i.nota && <p style={{ margin: '8px 0 0', fontSize: 13, color: '#5a5040' }}>📝 {i.nota}</p>}
                   <p className="attr-label" style={{ margin: '12px 0 4px' }}>📤 Lo que entregué</p>
                   {ent.length === 0 ? <small style={{ color: '#7a7060' }}>— nada —</small> : ent.map(x => (
-                    <div key={x.id} style={{ display: 'flex', justifyContent: 'space-between', gap: 8, padding: '5px 0', borderBottom: '1px solid #eee' }}>
-                      <span>{x.plant_name}</span><span>× {x.quantity}</span>
+                    <div key={x.id} style={{ padding: '5px 0', borderBottom: '1px solid #eee' }}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }}><span>{x.plant_name}</span><span>× {x.quantity}</span></div>
+                      {casilla(x, x.entregado ? '✅ Entregada' : 'Entregada')}
                     </div>
                   ))}
                   <p className="attr-label" style={{ margin: '12px 0 4px' }}>📥 Lo que recibí</p>
@@ -163,6 +178,7 @@ export default function IntercambiosView(props) {
                     return (
                       <div key={x.id} style={{ padding: '6px 0', borderBottom: '1px solid #eee' }}>
                         <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }}><span>{x.plant_name}</span><span>× {x.quantity}</span></div>
+                        <div>{casilla(x, x.entregado ? '✅ Recibida' : 'Recibida')}</div>
                         <select value={x.estado || 'cuarentena'} onChange={e => cambiarEstadoIntercambio(x, e.target.value)}
                           style={{ marginTop: 4, width: '100%', boxSizing: 'border-box', background: est.bg, color: est.color, fontWeight: 700, border: `1px solid ${est.color}`, borderRadius: 8, padding: 6 }}>
                           {Object.entries(INT_ESTADOS).map(([k, v]) => <option key={k} value={k}>{v.icon} {v.label}</option>)}
