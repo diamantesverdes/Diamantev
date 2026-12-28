@@ -2658,6 +2658,17 @@ function Admin() {
     }
     return lotePorNombre(r.name)
   }
+  // Lista de lotes de semillas para elegir en un intercambio: todos, también los de stock 0 (solo se quedan fuera los ya pasados a planta)
+  function semillasParaIntercambio() {
+    return seedBatches
+      .filter(sb => sb.estado !== 'catalogado' && !sb.converted_plant_id)
+      .map(sb => {
+        const foto = seedBatchEvents.find(ev => ev.seed_batch_id === sb.id && ev.photo_url)
+        const fotoNota = (Array.isArray(sb.content_blocks) ? sb.content_blocks : []).find(b => b && b.type === 'photo' && b.url)
+        return { id: `seed:${sb.id}`, seedBatchId: sb.id, name: seedBatchRawName(sb), stock: Number(sb.stock) || 0, image_url: foto ? foto.photo_url : (fotoNota ? fotoNota.url : null) }
+      })
+      .sort((a, b) => String(a.name).localeCompare(String(b.name)))
+  }
   // Cambio neto de stock por lote: se deshace lo anterior y se aplica lo nuevo
   function cambiosSemillas(entSem, recSem, oldSeed) {
     const d = new Map()
@@ -5675,7 +5686,7 @@ function Admin() {
               }} />}
 
               {!loading && view === 'intercambios' && <IntercambiosView {...{
-                abrirEditarIntercambio, abrirNuevoIntercambio, cambiarEstadoIntercambio, eliminarIntercambio, eliminarItemIntercambio, intConfOk, intSemOk, intTipoOk, marcarItemIntercambio, resolverLoteFila, seedBatchesAsItems,
+                abrirEditarIntercambio, abrirNuevoIntercambio, cambiarEstadoIntercambio, eliminarIntercambio, eliminarItemIntercambio, intConfOk, intSemOk, intTipoOk, marcarItemIntercambio, resolverLoteFila, seedBatchesAsItems: semillasParaIntercambio,
                 categories, crearCategoriaParaIntercambio, guardarIntercambio, intEstadoFilter, intFocus, intForm, intFormOpen, intPicker, intSaving,
                 intSearch, intercambioItems, intercambios, intercambiosOk, lotes, openCards, plants,
                 resolverPlantaFila, setIntEstadoFilter, setIntFocus, setIntForm, setIntFormOpen, setIntPicker,
