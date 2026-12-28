@@ -4365,7 +4365,15 @@ function Admin() {
 
   function onSbFormPlantChange(plantId) {
     const plant = plants.find(pp => pp.id === plantId)
-    setSbForm(f => ({ ...f, plant_id: plantId, nombre: plant ? plant.name : f.nombre, category_id: plant ? (plant.category_id || '') : f.category_id }))
+    // Nombre automático: "Semillas <planta>"; si ya hay lotes de esa planta, se numera (… 2, … 3) para distinguir cada cosecha
+    let nombre = null
+    if (plant) {
+      const base = `Semillas ${plant.name}`
+      const baseN = normalizarBusqueda(base)
+      const existentes = seedBatches.filter(sb => normalizarBusqueda(seedBatchRawName(sb)).startsWith(baseN)).length
+      nombre = existentes === 0 ? base : `${base} ${existentes + 1}`
+    }
+    setSbForm(f => ({ ...f, plant_id: plantId, nombre: plant ? nombre : (plantId ? f.nombre : ''), category_id: plant ? (plant.category_id || '') : (plantId ? f.category_id : '') }))
   }
 
   async function saveSeedBatch() {
