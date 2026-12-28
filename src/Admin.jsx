@@ -36,6 +36,7 @@ import { SELECCIONES_KEY, readSelecciones } from './admin/utils/selecciones'
 import SeedSheetModal from './admin/modals/SeedSheetModal'
 import { StatusChecklist } from './admin/components/StatusChecklist'
 import TablaView from './admin/views/TablaView'
+import { borrarCache, guardarCache, haySesionGuardada, leerCache } from './admin/utils/cacheLocal'
 import { addToQueue, isOnline, processQueue, queueLength } from './offlineQueue'
 import { alertColorError, alertMarcadoClienteError, alertSeedClienteError, errorPapelera } from './admin/utils/alertas'
 import { anotarUltimoMovimiento, invCompraFields, patchLocal, plantaTieneHistorial, renumberLotesAfterDelete, syncPlantName } from './admin/utils/datos'
@@ -55,8 +56,8 @@ import { supabase, supabaseStorage } from './supabaseClient'
 import { useBackableModal } from './admin/hooks/useBackableModal'
 
 function Admin() {
-  const [authed, setAuthed] = useState(false)
-  const [checkingSession, setCheckingSession] = useState(true)
+  const [authed, setAuthed] = useState(() => haySesionGuardada()) // si el teléfono ya tiene sesión, abre directo
+  const [checkingSession, setCheckingSession] = useState(() => !haySesionGuardada())
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [failed, setFailed] = useState(false)
@@ -84,6 +85,7 @@ function Admin() {
   const [intercambios, setIntercambios] = useState([]) // cabeceras: INT-001, fecha, contacto
   const [intercambioItems, setIntercambioItems] = useState([]) // líneas: lo que se entregó y lo que se recibió
   const [intercambiosOk, setIntercambiosOk] = useState(true) // false mientras las tablas no existan en Supabase
+  const [intConfOk, setIntConfOk] = useState(false) // true cuando intercambio_items ya tiene la columna "confirmado" (casilla de visto)
   const [intSearch, setIntSearch] = useState('')
   const [intEstadoFilter, setIntEstadoFilter] = useState('all') // 'all' | 'cuarentena' | 'establecida' | 'baja'
   const [intFormOpen, setIntFormOpen] = useState(false)
@@ -218,6 +220,7 @@ function Admin() {
   const [shareOnlyStock, setShareOnlyStock] = useState(false)
 
   const [sharingNotes, setSharingNotes] = useState(false)
+  const [gruposFotos, setGruposFotos] = useState(null) // fotos preparadas, en grupos de 10
 
   const [orders, setOrders] = useState([])
   const [approvingIds, setApprovingIds] = useState([])
@@ -541,6 +544,28 @@ function Admin() {
   const [mergeBusy, setMergeBusy] = useState(false)
   const [backupInProgress, setBackupInProgress] = useState(false)
   const [homeMenuOpen, setHomeMenuOpen] = useState(false)
+  // Modo oscuro: se guarda en el celular; si nunca lo elegiste, sigue el modo del teléfono.
+  const [modoOscuro, setModoOscuro] = useState(() => {
+    try {
+      const g = localStorage.getItem('diamantev-modo-oscuro')
+      if (g === '1') return true
+      if (g === '0') return false
+    } catch (e) { /* sin almacenamiento */ }
+    return !!(window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches)
+  })
+  useEffect(() => {
+    // Oscurece toda la pantalla invirtiendo los colores; las fotos y videos se vuelven a invertir para verse normales.
+    let st = document.getElementById('estilo-modo-oscuro')
+    if (!st) {
+      st = document.createElement('style')
+      st.id = 'estilo-modo-oscuro'
+      st.textContent = 'html.modo-oscuro{filter:invert(1) hue-rotate(180deg);background:#fff}'
+        + 'html.modo-oscuro img,html.modo-oscuro video,html.modo-oscuro canvas,html.modo-oscuro iframe{filter:invert(1) hue-rotate(180deg)}'
+      document.head.appendChild(st)
+    }
+    document.documentElement.classList.toggle('modo-oscuro', modoOscuro)
+    try { localStorage.setItem('diamantev-modo-oscuro', modoOscuro ? '1' : '0') } catch (e) { /* sin almacenamiento */ }
+  }, [modoOscuro])
   const [backupProgress, setBackupProgress] = useState('')
   const [showRetroCompraForm, setShowRetroCompraForm] = useState(false)
   const [retroCompraForm, setRetroCompraForm] = useState({ proveedor: '', fecha: '', quantity: '', unit_cost: '' })
@@ -696,15 +721,47 @@ function Admin() {
   useBackableModal(homeMenuOpen, () => setHomeMenuOpen(false))
 
   useEffect(() => {
-    supabase.auth.getSession().then(({ data }) => {
+    supabase.auth.getSession().then(({ data, error }) => {
+      if (!data.session && !error) borrarCache('datos')
       setAuthed(!!data.session)
       setCheckingSession(false)
     })
     const { data: listener } = supabase.auth.onAuthStateChange((event, session) => {
+      if (event === 'SIGNED_OUT') borrarCache('datos')
       setAuthed(!!session)
       if (event === 'PASSWORD_RECOVERY') setRecoveryMode(true)
     })
     return () => listener.subscription.unsubscribe()
+  }, [])
+
+  // Muestra al instante la copia guardada en el celular mientras llegan los datos nuevos.
+  useEffect(() => {
+    if (!haySesionGuardada()) return
+    let cancelado = false
+    leerCache('datos').then(c => {
+      if (cancelado || !c || hasLoadedOnce.current) return
+      setCategories(c.cats || [])
+      setPlants((c.pls || []).filter(p => !p.deleted_at))
+      setTrashedPlants((c.pls || []).filter(p => p.deleted_at))
+      setOrders(c.ords || [])
+      setCompras(c.comps || [])
+      setLotes(c.lts || [])
+      setVentaLotes(c.vlts || [])
+      setDecrementos(c.decs || [])
+      setPlantNotes(c.pnts || [])
+      setFloraciones(c.flrs || [])
+      setPups(c.pps || [])
+      setStockLog(c.slg || [])
+      setSeedBatches(c.sbs || [])
+      setSeedBatchEvents(c.sbevs || [])
+      setCategoryNotes(c.catNotes || [])
+      setIntercambiosOk(c.intercambiosOk !== false)
+      setIntercambios(c.ints || [])
+      setIntercambioItems(c.iits || [])
+      hasLoadedOnce.current = true
+      setLoading(false)
+    })
+    return () => { cancelado = true }
   }, [])
 
   useEffect(() => {
@@ -900,16 +957,27 @@ function Admin() {
     // (que se llaman después de casi cualquier acción) se hacen en segundo plano: así la pantalla
     // no se desmonta, no se pierde el scroll ni la pestaña/sección en la que estabas.
     if (!hasLoadedOnce.current) setLoading(true)
-    const { data: cats } = await supabase.from('categories').select('*').order('name')
-    const { data: pls } = await supabase.from('plants').select('*').order('name')
-    const { data: ords } = await supabase.from('orders').select('*, order_items(*)').order('id', { ascending: false })
-    const { data: comps } = await supabase.from('compras').select('*').order('created_at', { ascending: false })
-    const { data: lts } = await supabase.from('compra_lotes').select('*').order('numero', { ascending: false })
-    const { data: vlts } = await supabase.from('venta_lotes').select('*').order('created_at', { ascending: false })
-    const { data: decs } = await supabase.from('decrementos').select('*').order('created_at', { ascending: false })
-    const { data: pnts } = await supabase.from('plant_notes').select('*').order('created_at', { ascending: false })
-    const { data: flrs } = await supabase.from('floraciones').select('*').order('fecha', { ascending: false })
-    const { data: pps } = await supabase.from('plant_pups').select('*').order('fecha', { ascending: false })
+    // Si alguna consulta falla (sin señal), no se borra lo que ya se está viendo.
+    let fallo = false
+    const leer = async (q) => { const r = await q; if (r.error) fallo = true; return r.data }
+    const cats = await leer(supabase.from('categories').select('*').order('name'))
+    const pls = await leer(supabase.from('plants').select('*').order('name'))
+    const ords = await leer(supabase.from('orders').select('*, order_items(*)').order('id', { ascending: false }))
+    const comps = await leer(supabase.from('compras').select('*').order('created_at', { ascending: false }))
+    const lts = await leer(supabase.from('compra_lotes').select('*').order('numero', { ascending: false }))
+    const vlts = await leer(supabase.from('venta_lotes').select('*').order('created_at', { ascending: false }))
+    const decs = await leer(supabase.from('decrementos').select('*').order('created_at', { ascending: false }))
+    const pnts = await leer(supabase.from('plant_notes').select('*').order('created_at', { ascending: false }))
+    const flrs = await leer(supabase.from('floraciones').select('*').order('fecha', { ascending: false }))
+    const pps = await leer(supabase.from('plant_pups').select('*').order('fecha', { ascending: false }))
+    const slg = await leer(supabase.from('plant_stock_log').select('*').order('created_at', { ascending: false }))
+    const sbs = await leer(supabase.from('seed_batches').select('*').order('fecha', { ascending: false }))
+    const sbevs = await leer(supabase.from('seed_batch_events').select('*').order('fecha', { ascending: false }))
+    const catNotes = await leer(supabase.from('category_notes').select('*').order('updated_at', { ascending: false }))
+    if (fallo && hasLoadedOnce.current) { setLoading(false); return }
+    setSeedBatches(sbs || [])
+    setSeedBatchEvents(sbevs || [])
+    setCategoryNotes(catNotes || [])
     setCategories(cats || [])
     setPlants((pls || []).filter(p => !p.deleted_at))
     setTrashedPlants((pls || []).filter(p => p.deleted_at))
@@ -921,20 +989,37 @@ function Admin() {
     setPlantNotes(pnts || [])
     setFloraciones(flrs || [])
     setPups(pps || [])
-    const { data: slg } = await supabase.from('plant_stock_log').select('*').order('created_at', { ascending: false })
     setStockLog(slg || [])
-    const { data: sbs } = await supabase.from('seed_batches').select('*').order('fecha', { ascending: false })
-    const { data: sbevs } = await supabase.from('seed_batch_events').select('*').order('fecha', { ascending: false })
-    const { data: catNotes } = await supabase.from('category_notes').select('*').order('updated_at', { ascending: false })
-    setSeedBatches(sbs || [])
-    setSeedBatchEvents(sbevs || [])
-    setCategoryNotes(catNotes || [])
+    let intercambiosOkLocal = true, intsLocal = [], iitsLocal = []
     try {
       const { data: ints, error: eInt } = await supabase.from('intercambios').select('*').order('id', { ascending: false })
       const { data: iits, error: eIit } = await supabase.from('intercambio_items').select('*').order('id')
-      if (eInt || eIit) { setIntercambiosOk(false); setIntercambios([]); setIntercambioItems([]) }
-      else { setIntercambiosOk(true); setIntercambios(ints || []); setIntercambioItems((iits || []).map(intItemDesdeDb)) }
-    } catch (e) { setIntercambiosOk(false) }
+      if (eInt || eIit) { intercambiosOkLocal = false; setIntercambiosOk(false); setIntercambios([]); setIntercambioItems([]) }
+      else {
+        intsLocal = ints || []; iitsLocal = iits || []; setIntercambiosOk(true); setIntercambios(intsLocal); setIntercambioItems(iitsLocal)
+        // Arregla los nombres que quedaron viejos en intercambios anteriores (planta renombrada después)
+        const viejos = new Map()
+        for (const x of iitsLocal) {
+          const pl = (pls || []).find(q => String(q.id) === String(x.plant_id))
+          if (pl && pl.name !== x.plant_name) viejos.set(String(pl.id), pl.name)
+        }
+        if (viejos.size) {
+          for (const [pid, nombre] of viejos) await supabase.from('intercambio_items').update({ plant_name: nombre }).eq('plant_id', pid)
+          iitsLocal = iitsLocal.map(x => (viejos.has(String(x.plant_id)) ? { ...x, plant_name: viejos.get(String(x.plant_id)) } : x))
+          setIntercambioItems(iitsLocal)
+        }
+        const { error: eConf } = await supabase.from('intercambio_items').select('confirmado').limit(1)
+        setIntConfOk(!eConf)
+      }
+    } catch (e) { intercambiosOkLocal = false; setIntercambiosOk(false) }
+    if (!fallo) {
+      guardarCache('datos', {
+        cats: cats || [], pls: pls || [], ords: ords || [], comps: comps || [], lts: lts || [], vlts: vlts || [],
+        decs: decs || [], pnts: pnts || [], flrs: flrs || [], pps: pps || [], slg: slg || [], sbs: sbs || [],
+        sbevs: sbevs || [], catNotes: catNotes || [], intercambiosOk: intercambiosOkLocal,
+        ints: intsLocal, iits: iitsLocal,
+      })
+    }
     hasLoadedOnce.current = true
     setLoading(false)
   }
@@ -981,6 +1066,7 @@ function Admin() {
   }
 
   async function handleLogout() {
+    await borrarCache('datos')
     await supabase.auth.signOut()
   }
 
@@ -1303,7 +1389,8 @@ function Admin() {
     if (lineas.length === 0) return
     setApprovingIds(prev => [...prev, loteId])
     const ids = lineas.map(c => c.id)
-    const patch = { status: 'pagado', fecha_pago: new Date().toISOString() }
+    // Se marca también la casilla "pagado" de cada planta, para que coincida con la compra completa.
+    const patch = { status: 'pagado', pagado: true, fecha_pago: new Date().toISOString() }
     const undo = patchLocal(setCompras, compras, ids, patch) // se ve al instante
     const { error } = await supabase.from('compras').update(patch).in('id', ids) // una sola llamada
     if (error) { undo(); alert('No se pudo marcar como pagado: ' + error.message) }
@@ -1312,11 +1399,13 @@ function Admin() {
 
   async function markLoteRecibido(loteId) {
     if (approvingIds.includes(loteId)) return
-    const lineas = compras.filter(c => c.lote_id === loteId && c.status === 'pagado')
+    const lineas = compras.filter(c => c.lote_id === loteId && c.status === 'pagado' && !recibidoDe(c))
     if (lineas.length === 0) return
     setApprovingIds(prev => [...prev, loteId])
     const ids = lineas.map(c => c.id)
-    const patch = { status: 'recibido', fecha_recibido: new Date().toISOString() }
+    // Se marcan también las casillas "pagado" y "recibido" de cada planta: así, si luego las tocas una por una,
+    // la app sabe que ya se recibieron y no vuelve a sumar el stock.
+    const patch = { status: 'recibido', pagado: true, recibido: true, fecha_recibido: new Date().toISOString() }
     const undo = patchLocal(setCompras, compras, ids, patch) // se ve al instante
     const { error } = await supabase.from('compras').update(patch).in('id', ids) // una sola llamada
     if (error) {
@@ -1518,7 +1607,7 @@ function Admin() {
     if (draft.quantity !== undefined) await ajustarStockPorCantidadCompra(compra, quantity)
     // Si cambió el nombre de una línea enlazada a una planta, se renombra también la planta
     const newName = (draft.plant_name ?? '').trim()
-    if (compra.plant_id && newName && newName !== compraNombre(compra)) await syncPlantName(compra.plant_id, newName)
+    if (compra.plant_id && newName && newName !== compraNombre(compra)) await renombrarPlantaEverywhere(compra.plant_id, newName)
   }
 
   async function commitLoteDraft(lote) {
@@ -1578,13 +1667,16 @@ function Admin() {
     if (field === 'quantity') await ajustarStockPorCantidadCompra(compra, updates.quantity)
     if (field === 'plant_name') {
       const newName = (rawValue ?? '').trim()
-      if (compra.plant_id && newName && newName !== compraNombre(compra)) await syncPlantName(compra.plant_id, newName)
+      if (compra.plant_id && newName && newName !== compraNombre(compra)) await renombrarPlantaEverywhere(compra.plant_id, newName)
     }
     // La foto de una línea de compra pasa de inmediato a la Galería (a la planta enlazada),
-    // sin esperar a que la compra se reciba. Si la planta ya tiene foto, no se le cambia.
+    // sin esperar a que la compra se reciba. Si la planta tiene otra foto, se pregunta antes de cambiarla.
     if (field === 'image_url' && rawValue && compra.plant_id) {
       const plantaDeLaLinea = plants.find(p => p.id === compra.plant_id)
-      if (plantaDeLaLinea && !plantaDeLaLinea.image_url) {
+      const cambiarGaleria = plantaDeLaLinea && plantaDeLaLinea.image_url !== rawValue && (
+        !plantaDeLaLinea.image_url || plantaDeLaLinea.image_url === compra.image_url ||
+        confirm(`¿Cambiar también la foto de "${plantaDeLaLinea.name}" en la Galería?`))
+      if (cambiarGaleria) {
         const { error: errFoto } = await supabase.from('plants').update({ image_url: rawValue }).eq('id', plantaDeLaLinea.id)
         if (!errFoto) setPlants(prev => prev.map(p => (p.id === plantaDeLaLinea.id ? { ...p, image_url: rawValue } : p)))
       }
@@ -2542,55 +2634,25 @@ function Admin() {
 
   const plantPorNombre = name => plants.find(p => normalizarBusqueda(p.name) === normalizarBusqueda(String(name || '').trim()))
   // Al editar, una fila que ya existía y conserva su nombre sigue apuntando a su planta original (aunque luego la hayas renombrado)
-  // Los lotes de semillas entran a Intercambios con el id 'seed:<id>' (igual que en Ventas)
-  const esSeedKey = id => String(id).startsWith('seed:')
-  const itemPorId = id => (esSeedKey(id) ? seedBatchesAsItems().find(x => String(x.id) === String(id)) : plants.find(x => String(x.id) === String(id)))
   const resolverPlantaFila = r => {
-    if (r.seedBatchId) { const lote = itemPorId(`seed:${r.seedBatchId}`); if (lote) return lote }
     if (r.itemId && r.origPlantId && normalizarBusqueda(String(r.name || '').trim()) === normalizarBusqueda(r.origName || '')) {
-      const orig = itemPorId(r.origPlantId)
+      const orig = plants.find(x => String(x.id) === String(r.origPlantId))
       if (orig) return orig
     }
     return plantPorNombre(r.name)
   }
-  // Guarda el stock nuevo de una planta o de un lote de semillas; devuelve el error (o null)
-  async function guardarStockItem(item, nuevoStock, bajando) {
-    if (item.isSeed) {
-      const { error } = await supabase.from('seed_batches').update({ stock: nuevoStock }).eq('id', item.seedBatchId)
-      return error
-    }
-    const patch = { stock: nuevoStock }
-    if (bajando && item.stock_disponible != null) patch.stock_disponible = Math.min(Number(item.stock_disponible) || 0, nuevoStock)
-    const { error } = await supabase.from('plants').update(patch).eq('id', item.id)
-    return error
-  }
-  // Lote de semillas nuevo que llega por un intercambio (ya con su stock: llegan sin cuarentena)
-  async function crearLoteSemillasIntercambio(r, contacto, fecha) {
-    let content_blocks = []
-    if (r.file) {
-      const url = await uploadImage(r.file, 'category-notes')
-      if (url) content_blocks = [{ type: 'photo', url, at: new Date().toISOString() }]
-    }
-    const { data: lote, error } = await supabase.from('seed_batches').insert({
-      content_blocks, origen: 'compra', plant_id: null, category_id: r.categoria || null, nombre: r.name, es_noid: false,
-      proveedor: contacto || null, cantidad_semillas: r.qty, fecha: fecha || hoyISO(), price: null, stock: r.qty, estado: 'semillas',
-      costo: 0, envio1: 0, envio2: 0, varios: 0,
-    }).select().single()
-    if (error || !lote) throw new Error(`No se pudo crear el lote de semillas "${r.name}": ${error ? error.message : ''}`)
-    return lote
-  }
 
   function abrirNuevoIntercambio() {
-    setIntForm({ id: null, contacto: '', fecha: hoyISO(), nota: '', entregados: [{ name: '', qty: 1 }], recibidos: [{ name: '', qty: 1 }] })
+    setIntForm({ id: null, contacto: '', fecha: hoyISO(), nota: '', entregados: [{ name: '', qty: 1, ok: false }], recibidos: [{ name: '', qty: 1, ok: false }] })
     setIntFormOpen(true)
   }
 
   function abrirEditarIntercambio(i) {
     const its = intercambioItems.filter(x => x.intercambio_id === i.id)
     const fila = x => {
-      const pl = itemPorId(x.plant_id)
+      const pl = plants.find(q => String(q.id) === String(x.plant_id))
       const nombre = pl ? pl.name : x.plant_name
-      return { itemId: x.id, name: nombre, entregado: !!x.entregado, origName: nombre, qty: x.quantity, origQty: x.quantity, origPlantId: String(x.plant_id), ...(esSeedKey(x.plant_id) ? { seedBatchId: String(x.plant_id).slice(5) } : {}) }
+      return { itemId: x.id, name: nombre, origName: nombre, qty: x.quantity, origQty: x.quantity, origPlantId: String(x.plant_id), ok: x.confirmado !== false }
     }
     setIntForm({
       id: i.id, contacto: i.contacto || '', fecha: i.fecha || hoyISO(), nota: i.nota || '',
@@ -2609,15 +2671,13 @@ function Admin() {
     const contacto = intForm.contacto.trim()
     if (!contacto) { alert('Escribe el nombre de la persona o contacto.'); return }
     if (intForm.entregados.concat(intForm.recibidos).some(r => r.file && !r.name.trim())) { alert('Hay una foto sin nombre. Escribe el nombre de la planta en esa fila (o quítala con la ✕); si no, no se guardaría.'); return }
-    const armar = r => ({ itemId: r.itemId || null, name: r.name.trim(), qty: Math.floor(Number(r.qty) || 0), planta: resolverPlantaFila(r), file: r.file || null, categoria: r.category_id || null, esSemilla: !!r.esSemilla, entregado: !!r.entregado })
+    const armar = r => ({ itemId: r.itemId || null, name: r.name.trim(), qty: Math.floor(Number(r.qty) || 0), planta: resolverPlantaFila(r), file: r.file || null, categoria: r.category_id || null, ok: !!r.ok })
     const entregados = intForm.entregados.filter(r => r.name.trim()).map(armar)
     const recibidos = intForm.recibidos.filter(r => r.name.trim()).map(armar)
     if (entregados.length === 0 && recibidos.length === 0) { alert('Deja al menos una planta en el intercambio.'); return }
     const sinPlanta = entregados.find(r => !r.planta)
     if (sinPlanta) { alert(`"${sinPlanta.name}" no existe en tu galería. En "Lo que entregué" elige plantas que ya tengas.`); return }
     if (entregados.concat(recibidos).some(r => r.qty <= 0)) { alert('Cada planta necesita una cantidad mayor a 0.'); return }
-    const semillaSinCat = recibidos.find(r => !r.planta && r.esSemilla && !r.categoria)
-    if (semillaSinCat) { alert(`Elige la categoría del lote de semillas "${semillaSinCat.name}" (o crea una con ➕ Nueva).`); return }
 
     const old = intercambioItems.filter(x => x.intercambio_id === inter.id)
     const oldPorId = new Map(old.map(x => [x.id, x]))
@@ -2628,12 +2688,11 @@ function Admin() {
     entregados.forEach(r => suma(r.planta.id, efecto('entregado', null, r.qty)))
     recibidos.forEach(r => { const antes = r.itemId ? oldPorId.get(r.itemId) : null; if (r.planta && antes) suma(r.planta.id, efecto('recibido', antes.estado, r.qty)) })
     for (const [pid, d] of delta) {
-      const pl = itemPorId(pid)
+      const pl = plants.find(x => String(x.id) === pid)
       if (pl && (Number(pl.stock) || 0) + d < 0) { alert(`No alcanza el stock de "${pl.name}": tienes ${pl.stock || 0} y este cambio necesita ${-d} más.`); return }
     }
 
     setIntSaving(true)
-    const lotesCreados = []
     try {
       const { error: e0 } = await supabase.from('intercambios').update({ fecha: intForm.fecha || hoyISO(), contacto, nota: intForm.nota.trim() || null }).eq('id', inter.id)
       if (e0) throw new Error(e0.message)
@@ -2650,39 +2709,29 @@ function Admin() {
       for (const [dir, lista] of [['entregado', entregados], ['recibido', recibidos]]) {
         for (const r of lista) {
           let pl = r.planta
-          let loteNuevo = false
-          if (!pl && dir === 'recibido' && r.esSemilla) { // lote de semillas nuevo (nace con su stock)
-            const lote = await crearLoteSemillasIntercambio(r, contacto, intForm.fecha)
-            lotesCreados.push(lote.id)
-            pl = { id: `seed:${lote.id}`, name: r.name }
-            loteNuevo = true
-          } else if (!pl) pl = await crearPlanta(r.name, r.file, r.categoria) // solo pasa en "recibí": planta nueva, oculta y con stock 0
-          const esSemillaRecibida = dir === 'recibido' && esSeedKey(pl.id)
+          if (!pl) pl = await crearPlanta(r.name, r.file, r.categoria) // solo pasa en "recibí": planta nueva, oculta y con stock 0
           if (r.itemId && oldPorId.has(r.itemId)) {
             mantenidos.add(r.itemId)
             const antes = oldPorId.get(r.itemId)
-            const patch = {}
-            if (String(antes.plant_id) !== String(pl.id) || antes.quantity !== r.qty) Object.assign(patch, { plant_id: String(pl.id), plant_name: pl.name, quantity: r.qty })
-            if (esSemillaRecibida && antes.estado !== 'establecida') { // las semillas no pasan por cuarentena
-              Object.assign(patch, { estado: 'establecida', estado_fecha: new Date().toISOString() })
-              if (!loteNuevo) suma(pl.id, r.qty)
-            }
-            if (!!antes.entregado !== !!r.entregado) patch.entregado = !!r.entregado
-            if (Object.keys(patch).length) {
-              const { error: e1 } = await supabase.from('intercambio_items').update(intItemHaciaDb(patch, true)).eq('id', r.itemId)
+            const cambioOk = intConfOk && (antes.confirmado !== false) !== r.ok
+            if (String(antes.plant_id) !== String(pl.id) || antes.quantity !== r.qty || cambioOk) {
+              const parche = { plant_id: String(pl.id), plant_name: pl.name, quantity: r.qty }
+              if (intConfOk) parche.confirmado = r.ok
+              const { error: e1 } = await supabase.from('intercambio_items').update(parche).eq('id', r.itemId)
               if (e1) throw new Error(e1.message)
             }
-            if (dir === 'recibido' && !r.planta && !loteNuevo && antes.estado === 'establecida') suma(pl.id, r.qty)
+            if (dir === 'recibido' && !r.planta && antes.estado === 'establecida') suma(pl.id, r.qty)
           } else {
-            if (esSemillaRecibida && !loteNuevo) suma(pl.id, r.qty)
-            inserts.push(dir === 'entregado'
-              ? { intercambio_id: inter.id, direccion: 'entregado', plant_id: String(pl.id), plant_name: pl.name, quantity: r.qty, entregado: !!r.entregado }
-              : { intercambio_id: inter.id, direccion: 'recibido', plant_id: String(pl.id), plant_name: pl.name, quantity: r.qty, entregado: !!r.entregado, estado: esSemillaRecibida ? 'establecida' : 'cuarentena', estado_fecha: new Date().toISOString() })
+            const fila = dir === 'entregado'
+              ? { intercambio_id: inter.id, direccion: 'entregado', plant_id: String(pl.id), plant_name: pl.name, quantity: r.qty }
+              : { intercambio_id: inter.id, direccion: 'recibido', plant_id: String(pl.id), plant_name: pl.name, quantity: r.qty, estado: 'cuarentena', estado_fecha: new Date().toISOString() }
+            if (intConfOk) fila.confirmado = r.ok
+            inserts.push(fila)
           }
         }
       }
       if (inserts.length) {
-        const { error: e2 } = await supabase.from('intercambio_items').insert(inserts.map(f => intItemHaciaDb(f)))
+        const { error: e2 } = await supabase.from('intercambio_items').insert(inserts)
         if (e2) throw new Error(e2.message)
       }
       const borrar = old.filter(x => !mantenidos.has(x.id)).map(x => x.id)
@@ -2691,9 +2740,12 @@ function Admin() {
         if (e5) throw new Error(e5.message)
       }
       for (const [pid, d] of delta) {
-        const pl = itemPorId(pid) || creadas.get(pid)
+        const pl = plants.find(x => String(x.id) === pid) || creadas.get(pid)
         if (!pl) continue
-        const e4 = await guardarStockItem(pl, Math.max(0, (Number(pl.stock) || 0) + d), d < 0)
+        const nuevoStock = Math.max(0, (Number(pl.stock) || 0) + d)
+        const patch = { stock: nuevoStock }
+        if (d < 0 && pl.stock_disponible != null) patch.stock_disponible = Math.min(Number(pl.stock_disponible) || 0, nuevoStock)
+        const { error: e4 } = await supabase.from('plants').update(patch).eq('id', pl.id)
         if (e4) throw new Error(`No se pudo ajustar el stock de "${pl.name}": ${e4.message}`)
       }
       setIntFormOpen(false)
@@ -2712,69 +2764,50 @@ function Admin() {
     const contacto = intForm.contacto.trim()
     if (!contacto) { alert('Escribe el nombre de la persona o contacto.'); return }
     if (intForm.entregados.concat(intForm.recibidos).some(r => r.file && !r.name.trim())) { alert('Hay una foto sin nombre. Escribe el nombre de la planta en esa fila (o quítala con la ✕); si no, no se guardaría.'); return }
-    const armar = r => ({ name: r.name.trim(), qty: Math.floor(Number(r.qty) || 0), planta: resolverPlantaFila(r), file: r.file || null, categoria: r.category_id || null, esSemilla: !!r.esSemilla, entregado: !!r.entregado })
+    const armar = r => ({ name: r.name.trim(), qty: Math.floor(Number(r.qty) || 0), planta: plantPorNombre(r.name), file: r.file || null, categoria: r.category_id || null, ok: !!r.ok })
     const entregados = intForm.entregados.filter(r => r.name.trim()).map(armar)
     const recibidos = intForm.recibidos.filter(r => r.name.trim()).map(armar)
     if (entregados.length === 0 && recibidos.length === 0) { alert('Agrega al menos una planta.'); return }
     const sinPlanta = entregados.find(r => !r.planta)
     if (sinPlanta) { alert(`"${sinPlanta.name}" no existe en tu galería. En "Lo que entregué" elige plantas que ya tengas.`); return }
     if (entregados.concat(recibidos).some(r => r.qty <= 0)) { alert('Cada planta necesita una cantidad mayor a 0.'); return }
-    const semillaSinCat = recibidos.find(r => !r.planta && r.esSemilla && !r.categoria)
-    if (semillaSinCat) { alert(`Elige la categoría del lote de semillas "${semillaSinCat.name}" (o crea una con ➕ Nueva).`); return }
     const salida = new Map() // lo que sale del inventario (junta las repetidas)
     entregados.forEach(r => salida.set(r.planta.id, (salida.get(r.planta.id) || 0) + r.qty))
     for (const [id, qty] of salida) {
-      const pl = itemPorId(id)
-      if (!pl) { alert('No se encontró una de las plantas o lotes que entregas. Recarga la app e inténtalo de nuevo.'); return }
+      const pl = plants.find(x => x.id === id)
       if ((Number(pl.stock) || 0) < qty) { alert(`No alcanza el stock de "${pl.name}": tienes ${pl.stock || 0} y entregas ${qty}.`); return }
     }
     setIntSaving(true)
     let cabecera = null
-    const lotesCreados = []
     try {
       const { data: cab, error: e1 } = await supabase.from('intercambios').insert({ fecha: intForm.fecha || hoyISO(), contacto, nota: intForm.nota.trim() || null }).select().single()
       if (e1 || !cab) throw new Error(e1 ? e1.message : 'No se pudo crear el intercambio')
       cabecera = cab
-      const filas = entregados.map(r => ({ intercambio_id: cab.id, direccion: 'entregado', plant_id: String(r.planta.id), plant_name: r.planta.name, quantity: r.qty, entregado: !!r.entregado }))
-      const entradaSemillas = new Map() // semillas que se suman a un lote que ya existía
+      const filas = entregados.map(r => ({ intercambio_id: cab.id, direccion: 'entregado', plant_id: String(r.planta.id), plant_name: r.planta.name, quantity: r.qty, ...(intConfOk ? { confirmado: r.ok } : {}) }))
       for (const r of recibidos) {
         let pl = r.planta
-        let semilla = !!(pl && pl.isSeed)
-        if (semilla) {
-          entradaSemillas.set(String(pl.id), (entradaSemillas.get(String(pl.id)) || 0) + r.qty)
-        } else if (!pl && r.esSemilla) { // lote de semillas nuevo (nace con su stock)
-          const lote = await crearLoteSemillasIntercambio(r, contacto, intForm.fecha)
-          lotesCreados.push(lote.id)
-          pl = { id: `seed:${lote.id}`, name: r.name }
-          semilla = true
-        } else if (!pl) { // planta nueva: se crea oculta y con stock 0
+        if (!pl) { // planta nueva: se crea oculta y con stock 0
           const fotoUrl = r.file ? await uploadImage(r.file) : null
           const { data: nueva, error: e3 } = await supabase.from('plants').insert({ name: r.name, category_id: r.categoria || null, price: 0, stock: 0, image_url: fotoUrl, active: false, flagged: false }).select().single()
           if (e3 || !nueva) throw new Error(`No se pudo crear "${r.name}": ${e3 ? e3.message : ''}`)
           pl = nueva
         }
-        filas.push(semilla
-          ? { intercambio_id: cab.id, direccion: 'recibido', plant_id: String(pl.id), plant_name: pl.name, quantity: r.qty, entregado: !!r.entregado, estado: 'establecida', estado_fecha: new Date().toISOString() }
-          : { intercambio_id: cab.id, direccion: 'recibido', plant_id: String(pl.id), plant_name: pl.name, quantity: r.qty, entregado: !!r.entregado, estado: 'cuarentena', estado_fecha: new Date().toISOString() })
+        filas.push({ intercambio_id: cab.id, direccion: 'recibido', plant_id: String(pl.id), plant_name: pl.name, quantity: r.qty, estado: 'cuarentena', estado_fecha: new Date().toISOString(), ...(intConfOk ? { confirmado: r.ok } : {}) })
       }
-      const { error: e2 } = await supabase.from('intercambio_items').insert(filas.map(f => intItemHaciaDb(f)))
+      const { error: e2 } = await supabase.from('intercambio_items').insert(filas)
       if (e2) throw new Error(e2.message)
-      const neto = new Map() // cambio neto de stock por planta o lote: lo entregado sale, las semillas recibidas entran
-      salida.forEach((qty, id) => neto.set(String(id), -qty))
-      entradaSemillas.forEach((qty, id) => neto.set(id, (neto.get(id) || 0) + qty))
-      for (const [id, d] of neto) {
-        if (!d) continue
-        const pl = itemPorId(id)
-        if (!pl) continue
-        const e4 = await guardarStockItem(pl, Math.max(0, (Number(pl.stock) || 0) + d), d < 0)
-        if (e4) throw new Error(`No se pudo ajustar el stock de "${pl.name}": ${e4.message}`)
+      for (const [id, qty] of salida) { // lo entregado sale del inventario
+        const pl = plants.find(x => x.id === id)
+        const nuevoStock = Math.max(0, (Number(pl.stock) || 0) - qty)
+        const patch = { stock: nuevoStock }
+        if (pl.stock_disponible != null) patch.stock_disponible = Math.min(Number(pl.stock_disponible) || 0, nuevoStock)
+        const { error: e4 } = await supabase.from('plants').update(patch).eq('id', id)
+        if (e4) throw new Error(`No se pudo descontar "${pl.name}": ${e4.message}`)
       }
       setIntFormOpen(false)
-      const esSemillaRec = r => (r.planta ? !!r.planta.isSeed : r.esSemilla)
-      alert(`Intercambio ${folioInt(cab)} guardado.` + (recibidos.some(r => !esSemillaRec(r)) ? ' Las plantas recibidas quedaron en cuarentena y no suman al stock hasta que pasen a "Establecida".' : '') + (recibidos.some(esSemillaRec) ? ' Las semillas recibidas ya sumaron a su lote.' : ''))
+      alert(`Intercambio ${folioInt(cab)} guardado.` + (recibidos.length ? ' Lo recibido quedó en cuarentena y no suma al stock hasta que pase a "Establecida".' : ''))
     } catch (err) {
       if (cabecera) await supabase.from('intercambios').delete().eq('id', cabecera.id) // se borra con sus líneas
-      for (const loteId of lotesCreados) await supabase.from('seed_batches').delete().eq('id', loteId)
       const msg = err instanceof Error ? err.message : String(err)
       if (/intercambio/i.test(msg) && /(does not exist|schema cache|relation)/i.test(msg)) setIntercambiosOk(false)
       alert('No se pudo guardar el intercambio: ' + msg)
@@ -2791,19 +2824,35 @@ function Admin() {
     if (item.estado === 'establecida' && !confirm(`Esta planta ya estaba en tu inventario. Se descontarán ${item.quantity} del stock de "${item.plant_name}". ¿Continuar?`)) return
     const { error } = await supabase.from('intercambio_items').update({ estado: nuevo, estado_fecha: new Date().toISOString() }).eq('id', item.id)
     if (error) { alert('No se pudo cambiar el estado: ' + error.message); return }
-    const pl = itemPorId(item.plant_id)
-    if (pl && delta !== 0) await guardarStockItem(pl, Math.max(0, (Number(pl.stock) || 0) + delta), delta < 0)
+    const pl = plants.find(x => String(x.id) === String(item.plant_id))
+    if (pl && delta !== 0) await supabase.from('plants').update({ stock: Math.max(0, (Number(pl.stock) || 0) + delta) }).eq('id', pl.id)
     await loadData()
   }
 
-  // Casilla "Entregada" (lo que yo entrego) / "Recibida" (lo que me entregan): solo marca si la planta ya cambió de manos.
-  async function cambiarEntregaIntercambio(item, val) {
-    setIntercambioItems(prev => prev.map(x => (x.id === item.id ? { ...x, entregado: val } : x)))
-    const { error } = await supabase.from('intercambio_items').update({ entregado: val }).eq('id', item.id)
-    if (error) {
-      setIntercambioItems(prev => prev.map(x => (x.id === item.id ? { ...x, entregado: !val } : x)))
-      alert('No se pudo guardar la casilla: ' + error.message + '\n\n¿Ya corriste el SQL (columna entregado) en Supabase?')
-    }
+  // Renombrar una planta también la renombra en sus intercambios (que guardan una copia del nombre).
+  async function renombrarPlantaEverywhere(id, name) {
+    await syncPlantName(id, name)
+    const { error } = await supabase.from('intercambio_items').update({ plant_name: name }).eq('plant_id', String(id))
+    if (!error) setIntercambioItems(prev => prev.map(x => (String(x.plant_id) === String(id) ? { ...x, plant_name: name } : x)))
+  }
+
+  // Casilla de visto de una línea (entregada / recibida). Solo es un control: no mueve el stock.
+  async function marcarItemIntercambio(item, valor) {
+    const { error } = await supabase.from('intercambio_items').update({ confirmado: valor }).eq('id', item.id)
+    if (error) { alert('No se pudo marcar: ' + error.message); return }
+    setIntercambioItems(prev => prev.map(x => (x.id === item.id ? { ...x, confirmado: valor } : x)))
+  }
+
+  // Quita UNA planta de un intercambio ya guardado (la ✕ de la tabla), devolviendo o descontando el stock que movió.
+  async function eliminarItemIntercambio(item) {
+    const d = item.direccion === 'entregado' ? item.quantity : (item.estado === 'establecida' ? -item.quantity : 0)
+    const efecto = d > 0 ? `Vuelven ${d} al stock de \"${item.plant_name}\".` : d < 0 ? `Se descuentan ${-d} del stock de \"${item.plant_name}\".` : 'No cambia el stock.'
+    if (!confirm(`¿Quitar \"${item.plant_name}\" (× ${item.quantity}) de este intercambio?\n\n${efecto}`)) return
+    const { error } = await supabase.from('intercambio_items').delete().eq('id', item.id)
+    if (error) { alert('No se pudo quitar: ' + error.message); return }
+    const pl = plants.find(x => String(x.id) === String(item.plant_id))
+    if (pl && d !== 0) await supabase.from('plants').update({ stock: Math.max(0, (Number(pl.stock) || 0) + d) }).eq('id', pl.id)
+    await loadData()
   }
 
   async function eliminarIntercambio(i) {
@@ -2817,8 +2866,8 @@ function Admin() {
       if (d) delta.set(String(x.plant_id), (delta.get(String(x.plant_id)) || 0) + d)
     })
     for (const [pid, d] of delta) {
-      const pl = itemPorId(pid)
-      if (pl) await guardarStockItem(pl, Math.max(0, (Number(pl.stock) || 0) + d), false)
+      const pl = plants.find(x => String(x.id) === pid)
+      if (pl) await supabase.from('plants').update({ stock: Math.max(0, (Number(pl.stock) || 0) + d) }).eq('id', pl.id)
     }
     await loadData()
   }
@@ -2929,7 +2978,7 @@ function Admin() {
   async function updatePlantName(id, newName) {
     const name = newName.trim()
     if (!name) return
-    await syncPlantName(id, name)
+    await renombrarPlantaEverywhere(id, name)
     loadData()
   }
 
@@ -4879,18 +4928,31 @@ function Admin() {
     setSharingNotes(false)
   }
 
+  // Chrome en Android deja compartir máximo 10 archivos: se envían por grupos, un toque por grupo.
+  async function enviarGrupoFotos(i) {
+    const grupo = gruposFotos[i]
+    try {
+      await navigator.share({ title: 'Plantas Diamantev', files: grupo.files })
+      setGruposFotos(gs => gs && gs.map((g, j) => j === i ? { ...g, enviado: true } : g))
+      await markPlantsAction(grupo.ids, 'whatsapp_shared_at')
+    } catch (err) {
+      if (err.name !== 'AbortError') alert('No se pudo enviar este grupo. Toca el botón otra vez.')
+    }
+  }
+
   async function shareSelectedPhotosDirect(plantsList) {
     const selected = plantsList.filter(p => selectedLabels.has(p.id))
     if (selected.length === 0) return
     setSharingNotes(true)
     try {
       const files = []
+      const ids = []
       for (const p of selected) {
         if (!p.image_url) continue
         const tipoTxt = (PRESENTACIONES_ADMIN.find(([v]) => v === p.presentacion) || [])[1] || ''
         const subtitulo = [tipoTxt.replace(/^\S+\s/, ''), Number(p.price) > 0 ? `$${Number(p.price).toFixed(2)}` : '', Number(p.venta_minima) > 1 ? `de ${p.venta_minima} en ${p.venta_minima}` : ''].filter(Boolean).join(' · ')
         const blob = await buildCaptionedPhoto(p.image_url, p.name, subtitulo)
-        if (blob) files.push(new File([blob], `${p.name.replace(/[^a-z0-9-_ ]/gi, '')}.jpg`, { type: 'image/jpeg' }))
+        if (blob) { files.push(new File([blob], `${p.name.replace(/[^a-z0-9-_ ]/gi, '')}.jpg`, { type: 'image/jpeg' })); ids.push(p.id) }
       }
       if (files.length === 0) {
         alert('No se pudieron generar las imágenes (revisa que tengan foto).')
@@ -4898,9 +4960,22 @@ function Admin() {
         return
       }
 
-      if (navigator.share && navigator.canShare && navigator.canShare({ files })) {
-        await navigator.share({ title: 'Plantas Diamantev', files })
-        await markPlantsAction(selected.map(p => p.id), 'whatsapp_shared_at')
+      const grupos = []
+      for (let i = 0; i < files.length; i += 10) grupos.push({ files: files.slice(i, i + 10), ids: ids.slice(i, i + 10), enviado: false })
+
+      if (navigator.share && navigator.canShare && navigator.canShare({ files: grupos[0].files })) {
+        if (grupos.length > 1) {
+          setGruposFotos(grupos)
+        } else {
+          try {
+            await navigator.share({ title: 'Plantas Diamantev', files })
+            await markPlantsAction(ids, 'whatsapp_shared_at')
+          } catch (err) {
+            // Si prepararlas tardó demasiado, el navegador pide un toque nuevo: se muestra el botón.
+            if (err.name !== 'NotAllowedError') throw err
+            setGruposFotos(grupos)
+          }
+        }
       } else {
         files.forEach(f => {
           const url = URL.createObjectURL(f)
@@ -5264,6 +5339,9 @@ function Admin() {
             </button>
             <div style={{ flex: 1 }} />
             <hr style={{ border: 'none', borderTop: '1px solid #E8DFC8', margin: '6px 0' }} />
+            <button type="button" onClick={() => setModoOscuro(v => !v)} style={sideMenuItemStyle}>
+              {modoOscuro ? '☀️ Modo claro' : '🌙 Modo oscuro'}
+            </button>
             <button type="button" onClick={() => { setHomeMenuOpen(false); handleLogout() }} style={{ ...sideMenuItemStyle, color: '#b03434', fontWeight: 700 }}>
               <span style={{ fontSize: 18 }}>🚪</span> Cerrar sesión
             </button>
@@ -5483,7 +5561,7 @@ function Admin() {
               }} />}
 
               {!loading && view === 'intercambios' && <IntercambiosView {...{
-                abrirEditarIntercambio, abrirNuevoIntercambio, cambiarEntregaIntercambio, cambiarEstadoIntercambio, eliminarIntercambio, seedItems: seedBatchesAsItems(),
+                abrirEditarIntercambio, abrirNuevoIntercambio, cambiarEstadoIntercambio, eliminarIntercambio, eliminarItemIntercambio, intConfOk, marcarItemIntercambio,
                 categories, crearCategoriaParaIntercambio, guardarIntercambio, intEstadoFilter, intFocus, intForm, intFormOpen, intPicker, intSaving,
                 intSearch, intercambioItems, intercambios, intercambiosOk, lotes, openCards, plants,
                 resolverPlantaFila, setIntEstadoFilter, setIntFocus, setIntForm, setIntFormOpen, setIntPicker,
@@ -5511,6 +5589,20 @@ function Admin() {
                 updatePrecioRapido, updateStockRapido, ventaLotes,
               }} />}
 
+              {gruposFotos && createPortal(
+                <div style={{ position: 'fixed', inset: 0, zIndex: 10000, background: 'rgba(0,0,0,0.6)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16 }}>
+                  <div style={{ background: '#fbf3e6', borderRadius: 14, padding: 16, width: '100%', maxWidth: 360, maxHeight: '80vh', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 10 }}>
+                    <strong>📲 Fotos listas para enviar</strong>
+                    {gruposFotos.map((g, i) => (
+                      <button key={i} type="button" onClick={() => enviarGrupoFotos(i)}>
+                        {g.enviado ? '✅' : '📤'} Enviar grupo {i + 1} ({g.files.length} fotos)
+                      </button>
+                    ))}
+                    <button type="button" onClick={() => setGruposFotos(null)}>Cerrar</button>
+                  </div>
+                </div>,
+                document.body
+              )}
               {!loading && view === 'ingresos' && <IngresosView {...{
                 addBulkPhotosToExistingLote, addBulkPhotosToLoteBuilder, addFacturaItem, addLineToLote,
                 addSeedBatchPhoto, addToLoteForm, addToLoteId, approvingIds, assignableCategories,
@@ -5750,17 +5842,6 @@ function Admin() {
     )}
     </>
   )
-}
-
-// Intercambios: las líneas de semillas se guardan con plant_id vacío y seed_batch_id; en la app se manejan como 'seed:<id>' (igual que en Ventas)
-function intItemDesdeDb(x) {
-  return x && x.seed_batch_id ? { ...x, plant_id: `seed:${x.seed_batch_id}` } : x
-}
-function intItemHaciaDb(f, esCambio) {
-  if (!('plant_id' in f)) return f
-  const id = String(f.plant_id == null ? '' : f.plant_id)
-  if (id.startsWith('seed:')) return { ...f, plant_id: null, seed_batch_id: id.slice(5) }
-  return esCambio ? { ...f, seed_batch_id: null } : f
 }
 
 export default function AdminWithErrorBoundary(props) {
