@@ -23,6 +23,19 @@ export default function IntercambiosView(props) {
       {texto}
     </label>
   )
+  const plantaDe = x => plants.find(q => String(q.id) === String(x.plant_id)) || plants.find(q => normalizarBusqueda(q.name) === normalizarBusqueda(x.plant_name || ''))
+  const filaNombre = x => {
+    const url = (plantaDe(x) || {}).image_url
+    return (
+      <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+        {url
+          ? <img src={url} alt="" loading="lazy" style={{ width: 48, height: 48, objectFit: 'cover', borderRadius: 8, flexShrink: 0, border: '1px solid #ddd' }} />
+          : <div style={{ width: 48, height: 48, borderRadius: 8, flexShrink: 0, border: '1px dashed #ccc', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 22, color: '#bbb' }}>🌱</div>}
+        <span style={{ flex: 1, minWidth: 0 }}>{x.plant_name}</span>
+        <span>× {x.quantity}</span>
+      </div>
+    )
+  }
   const fechaDe = i => (i.fecha ? new Date(`${i.fecha}T12:00:00`).toLocaleDateString() : '')
   const filtrados = intercambios.filter(i => {
     const its = itemsDe(i)
@@ -174,7 +187,7 @@ export default function IntercambiosView(props) {
                   <p className="attr-label" style={{ margin: '12px 0 4px' }}>📤 Lo que entregué</p>
                   {ent.length === 0 ? <small style={{ color: '#7a7060' }}>— nada —</small> : ent.map(x => (
                     <div key={x.id} style={{ padding: '5px 0', borderBottom: '1px solid #eee' }}>
-                      <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }}><span>{x.plant_name}</span><span>× {x.quantity}</span></div>
+                      {filaNombre(x)}
                       {casilla(x, x.entregado ? '✅ Entregada' : 'Entregada')}
                     </div>
                   ))}
@@ -183,7 +196,7 @@ export default function IntercambiosView(props) {
                     const est = INT_ESTADOS[x.estado] || INT_ESTADOS.cuarentena
                     return (
                       <div key={x.id} style={{ padding: '6px 0', borderBottom: '1px solid #eee' }}>
-                        <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }}><span>{x.plant_name}</span><span>× {x.quantity}</span></div>
+                        {filaNombre(x)}
                         <div>{casilla(x, x.entregado ? '✅ Recibida' : 'Recibida')}</div>
                         <select value={x.estado || 'cuarentena'} onChange={e => cambiarEstadoIntercambio(x, e.target.value)}
                           style={{ marginTop: 4, width: '100%', boxSizing: 'border-box', background: est.bg, color: est.color, fontWeight: 700, border: `1px solid ${est.color}`, borderRadius: 8, padding: 6 }}>
