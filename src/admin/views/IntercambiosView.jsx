@@ -4,17 +4,23 @@ import { coincideBusqueda, normalizarBusqueda } from '../utils/busqueda'
 import { compararPlantasNumeradas, siguienteNumeroPlanta } from '../utils/plantas'
 
 // Los intercambios que ya existían quedan con el visto puesto (ya se hicieron); los nuevos empiezan sin visto.
-const CONF_SQL = 'ALTER TABLE intercambio_items ADD COLUMN IF NOT EXISTS confirmado boolean NOT NULL DEFAULT true;'
+const SQL_CONF = 'ALTER TABLE intercambio_items ADD COLUMN IF NOT EXISTS confirmado boolean NOT NULL DEFAULT true;'
+const SQL_TIPO = "ALTER TABLE intercambio_items ADD COLUMN IF NOT EXISTS tipo text NOT NULL DEFAULT 'planta';"
+// Tipo de lo que se entrega o recibe: solo se muestra el icono
+const TIPOS = [['planta', '🪴'], ['esqueje', '✂️'], ['bulbo', '🧅'], ['semilla', '🌰']]
+const iconoTipo = t => (TIPOS.find(x => x[0] === t) || TIPOS[0])[1]
+const siguienteTipo = t => { const i = TIPOS.findIndex(x => x[0] === t); return TIPOS[(i + 1) % TIPOS.length][0] }
 
 export default function IntercambiosView(props) {
   const {
-    abrirEditarIntercambio, abrirNuevoIntercambio, cambiarEstadoIntercambio, eliminarItemIntercambio, intConfOk, marcarItemIntercambio,
+    abrirEditarIntercambio, abrirNuevoIntercambio, cambiarEstadoIntercambio, eliminarItemIntercambio, intConfOk, intTipoOk, marcarItemIntercambio,
     categories, crearCategoriaParaIntercambio, eliminarIntercambio, guardarIntercambio, intEstadoFilter, intFocus, intForm, intFormOpen,
     intPicker, intSaving, intSearch, intercambioItems, intercambios, intercambiosOk, lotes,
     openCards, plants, resolverPlantaFila, setIntEstadoFilter, setIntFocus, setIntForm,
     setIntFormOpen, setIntPicker, setIntSearch, toggleCard, ventaLotes,
   } = props
 
+  const sqlPendiente = [!intConfOk ? SQL_CONF : '', !intTipoOk ? SQL_TIPO : ''].filter(Boolean).join('\n')
   const term = normalizarBusqueda(intSearch.trim())
   const itemsDe = i => intercambioItems.filter(x => x.intercambio_id === i.id)
   const cuenta = e => intercambioItems.filter(x => x.direccion === 'recibido' && x.estado === e).length
@@ -71,7 +77,7 @@ export default function IntercambiosView(props) {
           {pl && pl.image_url
             ? <img src={pl.image_url} alt="" loading="lazy" style={{ width: 52, height: 52, objectFit: 'cover', borderRadius: 8, border: '1px solid #ddd' }} />
             : <div style={{ width: 52, height: 52, borderRadius: 8, border: '1px dashed #ccc', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#bbb' }}>🌱</div>}
-          <span style={{ lineHeight: 1.15, textAlign: 'left', overflowWrap: 'anywhere', maxWidth: '100%', fontSize: esRec ? 12 : 14 }}>{pl ? pl.name : x.plant_name}</span>
+          <span style={{ lineHeight: 1.15, textAlign: 'left', overflowWrap: 'anywhere', maxWidth: '100%', fontSize: esRec ? 12 : 14 }}>{intTipoOk ? `${iconoTipo(x.tipo)} ` : ''}{pl ? pl.name : x.plant_name}</span>
         </div>
         {esRec && (
           <div style={{ flex: 1, minWidth: 0 }}>
@@ -107,7 +113,16 @@ export default function IntercambiosView(props) {
           // al editar, lo que esta misma línea ya entregó cuenta como disponible
           const disp = (Number(pl.stock) || 0) + (r.itemId && r.origPlantId === String(pl.id) ? (Number(r.origQty) || 0) : 0)
           if (disp < (Number(r.qty) || 0)) { pista = `⚠️ Solo tienes ${disp} disponible${disp === 1 ? '' : 's'}`; colorPista = '#b03434' }
-          else pista = `Stock: ${pl.stock || 0}${r.itemId ? ` (+${Number(r.origQty) || 0} de este intercambio)` : ''}`
+          else {
+            const cant = Number(r.qty) || 0
+            const orig = r.itemId && r.origPlantId === String(pl.id) ? (Number(r.origQty) || 0) : 0
+            if (orig) {
+              // intercambio ya guardado: el stock mostrado ya tiene descontado lo entregado aquí
+              pista = `Te quedan ${pl.stock || 0} (ya descontaste ${orig} aquí)${cant !== orig ? ` → con ${cant} quedarían ${disp - cant}` : ''}`
+            } else {
+              pista = `Stock ${pl.stock || 0} − ${cant} entregada${cant === 1 ? '' : 's'} = ${(Number(pl.stock) || 0) - cant}`
+            }
+          }
         }
       } else pista = pl ? `Ya existe (stock ${pl.stock || 0}). Lo recibido no se suma hasta que quede Establecida.` : `🌱 Planta nueva: se crea oculta y sin stock.${r.file ? ' Con foto ✓' : ' Toca "🖼️ Foto" para subirla desde tu celular.'}`
     }
@@ -126,17 +141,21 @@ export default function IntercambiosView(props) {
           onChange={e => setRow({ name: e.target.value })}
           onFocus={() => setIntFocus(clave)}
           onBlur={() => setTimeout(() => setIntFocus(f => (f === clave ? null : f)), 200)}
-          style={{ flex: '1 1 130px', minWidth: 0, boxSizing: 'border-box' }} />
+          style={{ flex: '1 1 90px', minWidth: 0, boxSizing: 'border-box' }} />
         <button type="button" aria-label="Elegir entre mis plantas" title="Elegir entre mis plantas"
           onClick={() => setIntPicker({ lado, idx, term: '' })}
           style={{ width: 36, height: 36, minHeight: 0, padding: 0, fontSize: 18, borderRadius: 10, boxShadow: 'none', cursor: 'pointer' }}>📋</button>
+        {intTipoOk && (
+          <button type="button" aria-label="Tipo" title={`Tipo: ${r.tipo || 'planta'} (toca para cambiar)`} onClick={() => setRow({ tipo: siguienteTipo(r.tipo || 'planta') })}
+            style={{ width: 36, height: 36, minHeight: 0, padding: 0, fontSize: 18, borderRadius: 10, boxShadow: 'none', cursor: 'pointer' }}>{iconoTipo(r.tipo || 'planta')}</button>
+        )}
         {lado === 'recibidos' && !pl && (
           <label title="Subir foto desde tu celular" style={{ height: 36, padding: '0 10px', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 4, fontSize: 13, fontWeight: 700, borderRadius: 10, border: '2px solid #aaa', cursor: 'pointer', background: '#fff', boxSizing: 'border-box' }}>
             🖼️ Foto
             <input type="file" accept="image/*" style={{ display: 'none' }} onChange={e => { setRow({ file: e.target.files[0] || null }); e.target.value = '' }} />
           </label>
         )}
-        <input type="number" inputMode="numeric" min="1" value={r.qty} onChange={e => setRow({ qty: e.target.value })} style={{ width: 62, boxSizing: 'border-box' }} aria-label="Cantidad" />
+        <input type="number" inputMode="numeric" min="1" value={r.qty} onChange={e => setRow({ qty: e.target.value })} style={{ width: 52, boxSizing: 'border-box' }} aria-label="Cantidad" />
         {intConfOk && (
           <input type="checkbox" checked={!!r.ok} onChange={e => setRow({ ok: e.target.checked })} aria-label={lado === 'entregados' ? 'Ya entregada' : 'Ya recibida'}
             title={lado === 'entregados' ? 'Marca cuando ya la entregaste' : 'Marca cuando ya la recibiste'} style={{ width: 24, height: 24, flexShrink: 0, accentColor: '#4a5d3a' }} />
@@ -195,11 +214,11 @@ export default function IntercambiosView(props) {
           <button type="button" onClick={() => { if (navigator.clipboard) navigator.clipboard.writeText(INT_SQL).then(() => alert('SQL copiado.')) }}>📋 Copiar SQL</button>
         </div>
       )}
-      {intercambiosOk && !intConfOk && (
+      {intercambiosOk && (!intConfOk || !intTipoOk) && (
         <div style={{ background: '#fff8e1', border: '1px solid #e0c97a', borderRadius: 10, padding: 10, marginBottom: 8, fontSize: 13 }}>
-          Para usar la casilla de visto (entregada / recibida), pega esto una sola vez en Supabase → SQL Editor y toca Run:
-          <pre style={{ fontSize: 11, whiteSpace: 'pre-wrap', background: '#fff', padding: 6, borderRadius: 8, border: '1px solid #eee', margin: '6px 0' }}>{CONF_SQL}</pre>
-          <button type="button" onClick={() => { if (navigator.clipboard) navigator.clipboard.writeText(CONF_SQL).then(() => alert('SQL copiado.')) }}>📋 Copiar SQL</button>
+          Para usar la casilla de visto y el tipo (planta, esqueje, bulbo, semilla), pega esto una sola vez en Supabase → SQL Editor y toca Run:
+          <pre style={{ fontSize: 11, whiteSpace: 'pre-wrap', background: '#fff', padding: 6, borderRadius: 8, border: '1px solid #eee', margin: '6px 0' }}>{sqlPendiente}</pre>
+          <button type="button" onClick={() => { if (navigator.clipboard) navigator.clipboard.writeText(sqlPendiente).then(() => alert('SQL copiado.')) }}>📋 Copiar SQL</button>
         </div>
       )}
       {intercambiosOk && (
