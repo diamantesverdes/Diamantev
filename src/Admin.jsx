@@ -85,6 +85,7 @@ function Admin() {
   const [intercambios, setIntercambios] = useState([]) // cabeceras: INT-001, fecha, contacto
   const [intercambioItems, setIntercambioItems] = useState([]) // líneas: lo que se entregó y lo que se recibió
   const [intercambiosOk, setIntercambiosOk] = useState(true) // false mientras las tablas no existan en Supabase
+  const [intTipoOk, setIntTipoOk] = useState(false) // true cuando intercambio_items ya tiene la columna "tipo" (planta, esqueje, bulbo, semilla)
   const [intConfOk, setIntConfOk] = useState(false) // true cuando intercambio_items ya tiene la columna "confirmado" (casilla de visto)
   const [intSearch, setIntSearch] = useState('')
   const [intEstadoFilter, setIntEstadoFilter] = useState('all') // 'all' | 'cuarentena' | 'establecida' | 'baja'
@@ -1010,6 +1011,8 @@ function Admin() {
         }
         const { error: eConf } = await supabase.from('intercambio_items').select('confirmado').limit(1)
         setIntConfOk(!eConf)
+        const { error: eTipo } = await supabase.from('intercambio_items').select('tipo').limit(1)
+        setIntTipoOk(!eTipo)
       }
     } catch (e) { intercambiosOkLocal = false; setIntercambiosOk(false) }
     if (!fallo) {
@@ -2643,7 +2646,7 @@ function Admin() {
   }
 
   function abrirNuevoIntercambio() {
-    setIntForm({ id: null, contacto: '', fecha: hoyISO(), nota: '', entregados: [{ name: '', qty: 1, ok: false }], recibidos: [{ name: '', qty: 1, ok: false }] })
+    setIntForm({ id: null, contacto: '', fecha: hoyISO(), nota: '', entregados: [{ name: '', qty: 1, ok: false, tipo: 'planta' }], recibidos: [{ name: '', qty: 1, ok: false, tipo: 'planta' }] })
     setIntFormOpen(true)
   }
 
@@ -2652,7 +2655,7 @@ function Admin() {
     const fila = x => {
       const pl = plants.find(q => String(q.id) === String(x.plant_id))
       const nombre = pl ? pl.name : x.plant_name
-      return { itemId: x.id, name: nombre, origName: nombre, qty: x.quantity, origQty: x.quantity, origPlantId: String(x.plant_id), ok: x.confirmado !== false }
+      return { itemId: x.id, name: nombre, origName: nombre, qty: x.quantity, origQty: x.quantity, origPlantId: String(x.plant_id), ok: x.confirmado !== false, tipo: x.tipo || 'planta' }
     }
     setIntForm({
       id: i.id, contacto: i.contacto || '', fecha: i.fecha || hoyISO(), nota: i.nota || '',
@@ -2671,7 +2674,7 @@ function Admin() {
     const contacto = intForm.contacto.trim()
     if (!contacto) { alert('Escribe el nombre de la persona o contacto.'); return }
     if (intForm.entregados.concat(intForm.recibidos).some(r => r.file && !r.name.trim())) { alert('Hay una foto sin nombre. Escribe el nombre de la planta en esa fila (o quítala con la ✕); si no, no se guardaría.'); return }
-    const armar = r => ({ itemId: r.itemId || null, name: r.name.trim(), qty: Math.floor(Number(r.qty) || 0), planta: resolverPlantaFila(r), file: r.file || null, categoria: r.category_id || null, ok: !!r.ok })
+    const armar = r => ({ itemId: r.itemId || null, name: r.name.trim(), qty: Math.floor(Number(r.qty) || 0), planta: resolverPlantaFila(r), file: r.file || null, categoria: r.category_id || null, ok: !!r.ok, tipo: r.tipo || 'planta' })
     const entregados = intForm.entregados.filter(r => r.name.trim()).map(armar)
     const recibidos = intForm.recibidos.filter(r => r.name.trim()).map(armar)
     if (entregados.length === 0 && recibidos.length === 0) { alert('Deja al menos una planta en el intercambio.'); return }
@@ -2714,9 +2717,11 @@ function Admin() {
             mantenidos.add(r.itemId)
             const antes = oldPorId.get(r.itemId)
             const cambioOk = intConfOk && (antes.confirmado !== false) !== r.ok
-            if (String(antes.plant_id) !== String(pl.id) || antes.quantity !== r.qty || cambioOk) {
+            const cambioTipo = intTipoOk && (antes.tipo || 'planta') !== r.tipo
+            if (String(antes.plant_id) !== String(pl.id) || antes.quantity !== r.qty || cambioOk || cambioTipo) {
               const parche = { plant_id: String(pl.id), plant_name: pl.name, quantity: r.qty }
               if (intConfOk) parche.confirmado = r.ok
+              if (intTipoOk) parche.tipo = r.tipo
               const { error: e1 } = await supabase.from('intercambio_items').update(parche).eq('id', r.itemId)
               if (e1) throw new Error(e1.message)
             }
@@ -2726,6 +2731,7 @@ function Admin() {
               ? { intercambio_id: inter.id, direccion: 'entregado', plant_id: String(pl.id), plant_name: pl.name, quantity: r.qty }
               : { intercambio_id: inter.id, direccion: 'recibido', plant_id: String(pl.id), plant_name: pl.name, quantity: r.qty, estado: 'cuarentena', estado_fecha: new Date().toISOString() }
             if (intConfOk) fila.confirmado = r.ok
+            if (intTipoOk) fila.tipo = r.tipo
             inserts.push(fila)
           }
         }
@@ -2764,7 +2770,7 @@ function Admin() {
     const contacto = intForm.contacto.trim()
     if (!contacto) { alert('Escribe el nombre de la persona o contacto.'); return }
     if (intForm.entregados.concat(intForm.recibidos).some(r => r.file && !r.name.trim())) { alert('Hay una foto sin nombre. Escribe el nombre de la planta en esa fila (o quítala con la ✕); si no, no se guardaría.'); return }
-    const armar = r => ({ name: r.name.trim(), qty: Math.floor(Number(r.qty) || 0), planta: plantPorNombre(r.name), file: r.file || null, categoria: r.category_id || null, ok: !!r.ok })
+    const armar = r => ({ name: r.name.trim(), qty: Math.floor(Number(r.qty) || 0), planta: plantPorNombre(r.name), file: r.file || null, categoria: r.category_id || null, ok: !!r.ok, tipo: r.tipo || 'planta' })
     const entregados = intForm.entregados.filter(r => r.name.trim()).map(armar)
     const recibidos = intForm.recibidos.filter(r => r.name.trim()).map(armar)
     if (entregados.length === 0 && recibidos.length === 0) { alert('Agrega al menos una planta.'); return }
@@ -2783,7 +2789,7 @@ function Admin() {
       const { data: cab, error: e1 } = await supabase.from('intercambios').insert({ fecha: intForm.fecha || hoyISO(), contacto, nota: intForm.nota.trim() || null }).select().single()
       if (e1 || !cab) throw new Error(e1 ? e1.message : 'No se pudo crear el intercambio')
       cabecera = cab
-      const filas = entregados.map(r => ({ intercambio_id: cab.id, direccion: 'entregado', plant_id: String(r.planta.id), plant_name: r.planta.name, quantity: r.qty, ...(intConfOk ? { confirmado: r.ok } : {}) }))
+      const filas = entregados.map(r => ({ intercambio_id: cab.id, direccion: 'entregado', plant_id: String(r.planta.id), plant_name: r.planta.name, quantity: r.qty, ...(intConfOk ? { confirmado: r.ok } : {}), ...(intTipoOk ? { tipo: r.tipo } : {}) }))
       for (const r of recibidos) {
         let pl = r.planta
         if (!pl) { // planta nueva: se crea oculta y con stock 0
@@ -2792,7 +2798,7 @@ function Admin() {
           if (e3 || !nueva) throw new Error(`No se pudo crear "${r.name}": ${e3 ? e3.message : ''}`)
           pl = nueva
         }
-        filas.push({ intercambio_id: cab.id, direccion: 'recibido', plant_id: String(pl.id), plant_name: pl.name, quantity: r.qty, estado: 'cuarentena', estado_fecha: new Date().toISOString(), ...(intConfOk ? { confirmado: r.ok } : {}) })
+        filas.push({ intercambio_id: cab.id, direccion: 'recibido', plant_id: String(pl.id), plant_name: pl.name, quantity: r.qty, estado: 'cuarentena', estado_fecha: new Date().toISOString(), ...(intConfOk ? { confirmado: r.ok } : {}), ...(intTipoOk ? { tipo: r.tipo } : {}) })
       }
       const { error: e2 } = await supabase.from('intercambio_items').insert(filas)
       if (e2) throw new Error(e2.message)
@@ -5561,7 +5567,7 @@ function Admin() {
               }} />}
 
               {!loading && view === 'intercambios' && <IntercambiosView {...{
-                abrirEditarIntercambio, abrirNuevoIntercambio, cambiarEstadoIntercambio, eliminarIntercambio, eliminarItemIntercambio, intConfOk, marcarItemIntercambio,
+                abrirEditarIntercambio, abrirNuevoIntercambio, cambiarEstadoIntercambio, eliminarIntercambio, eliminarItemIntercambio, intConfOk, intTipoOk, marcarItemIntercambio,
                 categories, crearCategoriaParaIntercambio, guardarIntercambio, intEstadoFilter, intFocus, intForm, intFormOpen, intPicker, intSaving,
                 intSearch, intercambioItems, intercambios, intercambiosOk, lotes, openCards, plants,
                 resolverPlantaFila, setIntEstadoFilter, setIntFocus, setIntForm, setIntFormOpen, setIntPicker,
