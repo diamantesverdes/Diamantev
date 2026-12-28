@@ -14,6 +14,7 @@ import { uploadImage } from '../utils/imagenes'
 
 export default function IngresosView(props) {
   const [fotoGrande, setFotoGrande] = useState(null) // foto ampliada al tocarla
+  const [sbPlantTerm, setSbPlantTerm] = useState('') // búsqueda de la planta de la que cosechaste semillas
   const {
     addBulkPhotosToExistingLote, addBulkPhotosToLoteBuilder, addFacturaItem, addLineToLote,
     addSeedBatchPhoto, addToLoteForm, addToLoteId, approvingIds, assignableCategories,
@@ -1019,18 +1020,44 @@ await handleAutoFillFromImage(file);
           ) : (
             <div className="seed-form" style={{ marginBottom: 16 }}>
               <h4 style={{ margin: '0 0 4px', color: 'var(--sage-dark)' }}>🌰 Nuevo ingreso de semillas</h4>
-              <select value={sbForm.origen} onChange={e => setSbForm({ ...sbForm, origen: e.target.value, plant_id: '' })}>
+              <select value={sbForm.origen} onChange={e => { setSbPlantTerm(''); setSbForm({ ...sbForm, origen: e.target.value, plant_id: '' }) }}>
                 <option value="cosecha">🌱 Cosecha de mi planta</option>
                 <option value="compra">🛒 Compra a proveedor</option>
               </select>
 
               {sbForm.origen === 'cosecha' && (
-                <select value={sbForm.plant_id} onChange={e => onSbFormPlantChange(e.target.value)}>
-                  <option value="">Elige la planta...</option>
-                  {plants.map(pl => (
-                    <option key={pl.id} value={pl.id}>{pl.name}</option>
-                  ))}
-                </select>
+                (() => {
+                  const elegida = sbForm.plant_id ? plants.find(pl => pl.id === sbForm.plant_id) : null
+                  if (elegida) {
+                    return (
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '8px 10px', border: '1px solid #d8cfb8', borderRadius: 8, background: '#fff' }}>
+                        <span style={{ flex: 1 }}>🌱 Cosecha de: <strong>{elegida.name}</strong></span>
+                        <button type="button" aria-label="Cambiar planta" onClick={() => { onSbFormPlantChange(''); setSbPlantTerm('') }}
+                          style={{ border: 'none', background: 'none', boxShadow: 'none', padding: 0, minHeight: 0, fontSize: 16, color: '#b03434', cursor: 'pointer' }}>✕</button>
+                      </div>
+                    )
+                  }
+                  const coincidencias = sbPlantTerm.trim() ? plants.filter(pl => coincideBusqueda(pl.name, sbPlantTerm)).slice(0, 12) : []
+                  return (
+                    <>
+                      <input placeholder="🔍 Busca la planta (ej. lirio)…" value={sbPlantTerm} onChange={e => setSbPlantTerm(e.target.value)} />
+                      {coincidencias.length > 0 && (
+                        <div style={{ background: '#fff', border: '1px solid #d8cfb8', borderRadius: 10, overflowY: 'auto', maxHeight: 260 }}>
+                          {coincidencias.map(pl => (
+                            <button key={pl.id} type="button" onClick={() => { onSbFormPlantChange(pl.id); setSbPlantTerm('') }}
+                              style={{ display: 'flex', alignItems: 'center', gap: 10, width: '100%', textAlign: 'left', background: '#fff', border: 'none', borderBottom: '1px solid #f0eadb', borderRadius: 0, boxShadow: 'none', padding: '6px 8px', minHeight: 0, color: '#3b3b32', cursor: 'pointer' }}>
+                              {pl.image_url
+                                ? <img src={pl.image_url} alt="" loading="lazy" style={{ width: 40, height: 40, objectFit: 'cover', borderRadius: 8, flexShrink: 0 }} />
+                                : <span style={{ width: 40, height: 40, flexShrink: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', border: '1px dashed #ccc', borderRadius: 8 }}>🌱</span>}
+                              <span style={{ fontWeight: 600, fontSize: 14 }}>{pl.name}</span>
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                      {sbPlantTerm.trim() && coincidencias.length === 0 && <small style={{ color: '#7a7060' }}>No hay plantas con ese nombre.</small>}
+                    </>
+                  )
+                })()
               )}
 
               {sbForm.origen === 'compra' && (
