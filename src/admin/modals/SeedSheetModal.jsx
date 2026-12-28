@@ -77,6 +77,12 @@ export default function SeedSheetModal(props) {
                   {fotosDelLote[0] && <img src={fotosDelLote[0]} alt={seedBatchRawName(sb)} style={{ width: '100%', maxHeight: 240, objectFit: 'cover', borderRadius: 10, marginBottom: 8 }} />}
                   <p className="historial-entry">{cat ? `${cat.emoji} ${cat.name}` : 'Sin categoría'} · {sb.origen === 'cosecha' ? `Cosecha de ${plantaOrigen?.name || 'planta'}` : `Compra${sb.proveedor ? ` a ${sb.proveedor}` : ''}`}</p>
                   <p className="historial-entry">
+                    <strong>Nombre:</strong>{' '}
+                    <input key={`${sb.id}-${seedBatchRawName(sb)}`} defaultValue={seedBatchRawName(sb)} aria-label="Nombre del lote"
+                      onBlur={e => { const v = e.target.value.trim(); if (v && v !== seedBatchRawName(sb)) updateSeedBatchField(sb.id, 'nombre', v) }}
+                      style={{ width: '100%', boxSizing: 'border-box', marginTop: 4 }} />
+                  </p>
+                  <p className="historial-entry">
                     <strong>Categoría:</strong>{' '}
                     <select value={sb.category_id || ''} onChange={e => updateSeedBatchField(sb.id, 'category_id', e.target.value || null)}>
                       <option value="">Sin categoría</option>
