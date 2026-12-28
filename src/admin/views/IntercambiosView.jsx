@@ -6,6 +6,7 @@ import { compararPlantasNumeradas, siguienteNumeroPlanta } from '../utils/planta
 
 // Los intercambios que ya existían quedan con el visto puesto (ya se hicieron); los nuevos empiezan sin visto.
 const SQL_CONF = 'ALTER TABLE intercambio_items ADD COLUMN IF NOT EXISTS confirmado boolean NOT NULL DEFAULT true;'
+const SQL_SEM = 'ALTER TABLE intercambio_items ALTER COLUMN plant_id DROP NOT NULL;\nALTER TABLE intercambio_items ADD COLUMN IF NOT EXISTS seed_batch_id text;'
 const SQL_TIPO = "ALTER TABLE intercambio_items ADD COLUMN IF NOT EXISTS tipo text NOT NULL DEFAULT 'planta';"
 // Tipo de lo que se entrega o recibe: solo se muestra el icono
 // Semillas: siempre son varias, así que se dibuja un puñado de semillitas (toma el color del texto)
@@ -27,9 +28,12 @@ export default function IntercambiosView(props) {
     intPicker, intSaving, intSearch, intercambioItems, intercambios, intercambiosOk, lotes,
     openCards, plants, resolverPlantaFila, setIntEstadoFilter, setIntFocus, setIntForm,
     setIntFormOpen, setIntPicker, setIntSearch, toggleCard, ventaLotes,
+    intSemOk, resolverLoteFila, seedBatchesAsItems,
   } = props
 
-  const sqlPendiente = [!intConfOk ? SQL_CONF : '', !intTipoOk ? SQL_TIPO : ''].filter(Boolean).join('\n')
+  const semItems = intSemOk && typeof seedBatchesAsItems === 'function' ? seedBatchesAsItems() : []
+  const esSem = r => intSemOk && intTipoOk && r.tipo === 'semilla'
+  const sqlPendiente = [!intConfOk ? SQL_CONF : '', !intTipoOk ? SQL_TIPO : '', !intSemOk ? SQL_SEM : ''].filter(Boolean).join('\n')
   const term = normalizarBusqueda(intSearch.trim())
   const itemsDe = i => intercambioItems.filter(x => x.intercambio_id === i.id)
   const cuenta = e => intercambioItems.filter(x => x.direccion === 'recibido' && x.estado === e).length
@@ -59,7 +63,7 @@ export default function IntercambiosView(props) {
   const diasDesde = f => (f ? Math.max(0, Math.floor((Date.now() - new Date(f).getTime()) / 86400000)) : null)
   const textoDias = d => (d === null ? '' : d === 0 ? 'hoy' : d === 1 ? 'hace 1 día' : `hace ${d} días`)
   const pasaron3Meses = f => { if (!f) return false; const lim = new Date(f); lim.setMonth(lim.getMonth() + 3); return Date.now() >= lim.getTime() }
-  const enAlerta = x => x.direccion === 'recibido' && (x.estado || 'cuarentena') === 'cuarentena' && pasaron3Meses(x.estado_fecha)
+  const enAlerta = x => !x.seed_batch_id && x.direccion === 'recibido' && (x.estado || 'cuarentena') === 'cuarentena' && pasaron3Meses(x.estado_fecha)
 
   // Columnas de la tabla: [foto + nombre debajo] [estado] [cantidad] [visto] [quitar]
   const COL_FOTO = 72
@@ -75,10 +79,13 @@ export default function IntercambiosView(props) {
 
   // Una fila de la tabla de un intercambio guardado
   const filaTabla = x => {
-    const pl = plants.find(q => String(q.id) === String(x.plant_id))
+    const esLote = !!x.seed_batch_id
+    const pl = esLote
+      ? (semItems.find(q => String(q.seedBatchId) === String(x.seed_batch_id)) || { name: x.plant_name, image_url: null })
+      : plants.find(q => String(q.id) === String(x.plant_id))
     const est = INT_ESTADOS[x.estado] || INT_ESTADOS.cuarentena
     const esRec = x.direccion === 'recibido'
-    const dias = esRec ? diasDesde(x.estado_fecha) : null
+    const dias = esRec && !esLote ? diasDesde(x.estado_fecha) : null
     const alerta = enAlerta(x)
     return (
       <div key={x.id} style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '8px 0', borderBottom: '1px solid #eee' }}>
@@ -88,7 +95,10 @@ export default function IntercambiosView(props) {
             : <div style={{ width: 52, height: 52, borderRadius: 8, border: '1px dashed #ccc', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#bbb' }}>🌱</div>}
           <span style={{ lineHeight: 1.15, textAlign: 'left', overflowWrap: 'anywhere', maxWidth: '100%', fontSize: esRec ? 12 : 14 }}>{intTipoOk && <>{iconoTipo(x.tipo)}{' '}</>}{pl ? pl.name : x.plant_name}</span>
         </div>
-        {esRec && (
+        {esRec && esLote && (
+          <div style={{ flex: 1, minWidth: 0 }}><small style={{ color: '#7a7060', fontSize: 11 }}>Se sumó al lote de semillas</small></div>
+        )}
+        {esRec && !esLote && (
           <div style={{ flex: 1, minWidth: 0 }}>
             <select value={x.estado || 'cuarentena'} onChange={e => cambiarEstadoIntercambio(x, e.target.value)}
               style={{ width: '100%', boxSizing: 'border-box', background: est.bg, color: est.color, fontWeight: 700, fontSize: 10.5, border: `1px solid ${est.color}`, borderRadius: 8, padding: '6px 4px', appearance: 'none', WebkitAppearance: 'none', textOverflow: 'clip' }}>
@@ -111,20 +121,24 @@ export default function IntercambiosView(props) {
     )
   }
   const lineaForm = (lado, r, idx) => {
-    const pl = resolverPlantaFila(r)
+    const sem = esSem(r)
+    const lote = sem ? resolverLoteFila(r) : null
+    const loteItem = lote ? (semItems.find(q => String(q.seedBatchId) === String(lote.id)) || { name: r.name, image_url: null, stock: lote.stock }) : null
+    const pl = sem ? loteItem : resolverPlantaFila(r)
     const setRow = patch => setIntForm(f => ({ ...f, [lado]: f[lado].map((x, j) => (j === idx ? { ...x, ...patch } : x)) }))
     let pista = ''
     let colorPista = '#7a7060'
     if (r.name.trim()) {
       if (lado === 'entregados') {
-        if (!pl) { pista = '⚠️ No existe en tu galería'; colorPista = '#b03434' }
+        if (!pl) { pista = sem ? '⚠️ No existe en tus semillas' : '⚠️ No existe en tu galería'; colorPista = '#b03434' }
         else {
           // al editar, lo que esta misma línea ya entregó cuenta como disponible
-          const disp = (Number(pl.stock) || 0) + (r.itemId && r.origPlantId === String(pl.id) ? (Number(r.origQty) || 0) : 0)
+          const mismo = sem ? (r.itemId && String(r.origBatchId) === String(lote.id)) : (r.itemId && r.origPlantId === String(pl.id))
+          const disp = (Number(pl.stock) || 0) + (mismo ? (Number(r.origQty) || 0) : 0)
           if (disp < (Number(r.qty) || 0)) { pista = `⚠️ Solo tienes ${disp} disponible${disp === 1 ? '' : 's'}`; colorPista = '#b03434' }
           else {
             const cant = Number(r.qty) || 0
-            const orig = r.itemId && r.origPlantId === String(pl.id) ? (Number(r.origQty) || 0) : 0
+            const orig = mismo ? (Number(r.origQty) || 0) : 0
             if (orig) {
               // intercambio ya guardado: el stock mostrado ya tiene descontado lo entregado aquí
               pista = `Te quedan ${pl.stock || 0} (ya descontaste ${orig} aquí)${cant !== orig ? ` → con ${cant} quedarían ${disp - cant}` : ''}`
@@ -133,12 +147,13 @@ export default function IntercambiosView(props) {
             }
           }
         }
-      } else pista = pl ? `Ya existe (stock ${pl.stock || 0}). Lo recibido no se suma hasta que quede Establecida.` : `🌱 Planta nueva: se crea oculta y sin stock.${r.file ? ' Con foto ✓' : ' Toca "🖼️ Foto" para subirla desde tu celular.'}`
+      } else if (sem) pista = pl ? `Ya existe este lote (stock ${pl.stock || 0}). Lo recibido se suma a su stock.` : `🌰 Lote nuevo de semillas: se crea con ${Number(r.qty) || 0}.${r.file ? ' Con foto ✓' : ' Toca "🖼️ Foto" si quieres ponerle foto.'}`
+      else pista = pl ? `Ya existe (stock ${pl.stock || 0}). Lo recibido no se suma hasta que quede Establecida.` : `🌱 Planta nueva: se crea oculta y sin stock.${r.file ? ' Con foto ✓' : ' Toca "🖼️ Foto" para subirla desde tu celular.'}`
     }
     const clave = `${lado}-${idx}`
     const escrito = r.name.trim()
     const sugerencias = (intFocus === clave && escrito && !(pl && normalizarBusqueda(pl.name) === normalizarBusqueda(escrito)))
-      ? plants.filter(x => coincideBusqueda(x.name, escrito)).sort(compararPlantasNumeradas).slice(0, 40)
+      ? (sem ? semItems.filter(x => coincideBusqueda(x.name, escrito)).slice(0, 40) : plants.filter(x => coincideBusqueda(x.name, escrito)).sort(compararPlantasNumeradas).slice(0, 40))
       : []
     const miniatura = (pl2, size) => (pl2 && pl2.image_url
       ? <img src={pl2.image_url} alt="" loading="lazy" style={{ width: size, height: size, objectFit: 'cover', borderRadius: 8, flexShrink: 0, border: '1px solid #ddd' }} />
@@ -146,12 +161,12 @@ export default function IntercambiosView(props) {
     return (
       <div key={idx} style={{ position: 'relative', display: 'flex', gap: 6, alignItems: 'center', marginBottom: 8, flexWrap: 'wrap' }}>
         {pl ? miniatura(pl, 36) : (r.file ? <img src={URL.createObjectURL(r.file)} alt="" style={{ width: 36, height: 36, objectFit: 'cover', borderRadius: 8, flexShrink: 0, border: '1px solid #ddd' }} /> : null)}
-        <input placeholder={lado === 'entregados' ? 'Planta que entregas' : 'Planta que recibes'} value={r.name}
+        <input placeholder={sem ? (lado === 'entregados' ? 'Semillas que entregas' : 'Semillas que recibes') : (lado === 'entregados' ? 'Planta que entregas' : 'Planta que recibes')} value={r.name}
           onChange={e => setRow({ name: e.target.value })}
           onFocus={() => setIntFocus(clave)}
           onBlur={() => setTimeout(() => setIntFocus(f => (f === clave ? null : f)), 200)}
           style={{ flex: '1 1 70px', minWidth: 0, boxSizing: 'border-box' }} />
-        <button type="button" aria-label="Elegir entre mis plantas" title="Elegir entre mis plantas"
+        <button type="button" aria-label={sem ? 'Elegir entre mis semillas' : 'Elegir entre mis plantas'} title={sem ? 'Elegir entre mis semillas' : 'Elegir entre mis plantas'}
           onClick={() => setIntPicker({ lado, idx, term: '' })}
           style={{ width: 32, height: 36, minHeight: 0, padding: 0, fontSize: 18, borderRadius: 10, boxShadow: 'none', cursor: 'pointer' }}>📋</button>
         {intTipoOk && (
@@ -223,9 +238,9 @@ export default function IntercambiosView(props) {
           <button type="button" onClick={() => { if (navigator.clipboard) navigator.clipboard.writeText(INT_SQL).then(() => alert('SQL copiado.')) }}>📋 Copiar SQL</button>
         </div>
       )}
-      {intercambiosOk && (!intConfOk || !intTipoOk) && (
+      {intercambiosOk && (!intConfOk || !intTipoOk || !intSemOk) && (
         <div style={{ background: '#fff8e1', border: '1px solid #e0c97a', borderRadius: 10, padding: 10, marginBottom: 8, fontSize: 13 }}>
-          Para usar la casilla de visto y el tipo (planta, esqueje, bulbo, semilla), pega esto una sola vez en Supabase → SQL Editor y toca Run:
+          Para usar la casilla de visto, el tipo y las semillas, pega esto una sola vez en Supabase → SQL Editor y toca Run:
           <pre style={{ fontSize: 11, whiteSpace: 'pre-wrap', background: '#fff', padding: 6, borderRadius: 8, border: '1px solid #eee', margin: '6px 0' }}>{sqlPendiente}</pre>
           <button type="button" onClick={() => { if (navigator.clipboard) navigator.clipboard.writeText(sqlPendiente).then(() => alert('SQL copiado.')) }}>📋 Copiar SQL</button>
         </div>
@@ -293,9 +308,11 @@ export default function IntercambiosView(props) {
 
       {intPicker && createPortal(
         (() => {
-          const lista = plants
+          const filaPick = (intForm[intPicker.lado] || [])[intPicker.idx]
+          const pickSem = !!filaPick && esSem(filaPick)
+          const lista = (pickSem ? semItems : plants)
             .filter(x => coincideBusqueda(x.name, intPicker.term))
-            .sort(compararPlantasNumeradas)
+            .sort(pickSem ? (a, b) => String(a.name).localeCompare(String(b.name)) : compararPlantasNumeradas)
           const elegir = x => {
             const { lado, idx } = intPicker
             setIntForm(f => ({ ...f, [lado]: f[lado].map((q, j) => (j === idx ? { ...q, name: x.name } : q)) }))
@@ -306,7 +323,7 @@ export default function IntercambiosView(props) {
               style={{ position: 'fixed', inset: 0, zIndex: 3100, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
               <div className="free-note-modal" onClick={e => e.stopPropagation()} style={{ maxWidth: 520, width: '100%', height: '88vh', display: 'flex', flexDirection: 'column' }}>
                 <div className="free-note-modal-header">
-                  <h4>📋 Mis plantas ({lista.length})</h4>
+                  <h4>{pickSem ? '🌰 Mis semillas' : '📋 Mis plantas'} ({lista.length})</h4>
                   <button type="button" className="modal-close-btn" onClick={() => setIntPicker(null)}>✕</button>
                 </div>
                 <input autoFocus className="order-search" placeholder="🔍 Buscar por nombre…" value={intPicker.term}
