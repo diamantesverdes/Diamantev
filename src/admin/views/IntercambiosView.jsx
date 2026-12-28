@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { createPortal } from 'react-dom'
 import { INT_ESTADOS, INT_SQL, folioInt } from '../utils/intercambios'
 import { coincideBusqueda, normalizarBusqueda } from '../utils/busqueda'
@@ -7,11 +8,19 @@ import { compararPlantasNumeradas, siguienteNumeroPlanta } from '../utils/planta
 const SQL_CONF = 'ALTER TABLE intercambio_items ADD COLUMN IF NOT EXISTS confirmado boolean NOT NULL DEFAULT true;'
 const SQL_TIPO = "ALTER TABLE intercambio_items ADD COLUMN IF NOT EXISTS tipo text NOT NULL DEFAULT 'planta';"
 // Tipo de lo que se entrega o recibe: solo se muestra el icono
-const TIPOS = [['planta', '🪴'], ['esqueje', '✂️'], ['bulbo', '🧅'], ['semilla', '🌰']]
+// Semillas: siempre son varias, así que se dibuja un puñado de semillitas (toma el color del texto)
+const SemillasIcono = () => (
+  <svg viewBox="0 0 24 24" width="1em" height="1em" fill="currentColor" aria-hidden="true" style={{ verticalAlign: '-0.15em', display: 'inline-block' }}>
+    {[[6, 6, -30], [12, 4.5, 10], [18, 7, 40], [4.5, 13, 60], [10.5, 11.5, -20], [16.5, 13.5, 25], [8, 19, -50], [14, 19.5, 15], [20, 19, -35]].map(([cx, cy, rot], i) => (
+      <ellipse key={i} cx={cx} cy={cy} rx="1.7" ry="2.7" transform={`rotate(${rot} ${cx} ${cy})`} />
+    ))}
+  </svg>
+)
+const TIPOS = [['planta', '🪴', 'Planta'], ['esqueje', '✂️', 'Esqueje'], ['bulbo', '🧅', 'Bulbo'], ['semilla', <SemillasIcono key="s" />, 'Semilla']]
 const iconoTipo = t => (TIPOS.find(x => x[0] === t) || TIPOS[0])[1]
-const siguienteTipo = t => { const i = TIPOS.findIndex(x => x[0] === t); return TIPOS[(i + 1) % TIPOS.length][0] }
 
 export default function IntercambiosView(props) {
+  const [tipoPicker, setTipoPicker] = useState(null) // { lado, idx }: fila cuyo tipo se está escogiendo
   const {
     abrirEditarIntercambio, abrirNuevoIntercambio, cambiarEstadoIntercambio, eliminarItemIntercambio, intConfOk, intTipoOk, marcarItemIntercambio,
     categories, crearCategoriaParaIntercambio, eliminarIntercambio, guardarIntercambio, intEstadoFilter, intFocus, intForm, intFormOpen,
@@ -77,7 +86,7 @@ export default function IntercambiosView(props) {
           {pl && pl.image_url
             ? <img src={pl.image_url} alt="" loading="lazy" style={{ width: 52, height: 52, objectFit: 'cover', borderRadius: 8, border: '1px solid #ddd' }} />
             : <div style={{ width: 52, height: 52, borderRadius: 8, border: '1px dashed #ccc', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#bbb' }}>🌱</div>}
-          <span style={{ lineHeight: 1.15, textAlign: 'left', overflowWrap: 'anywhere', maxWidth: '100%', fontSize: esRec ? 12 : 14 }}>{intTipoOk ? `${iconoTipo(x.tipo)} ` : ''}{pl ? pl.name : x.plant_name}</span>
+          <span style={{ lineHeight: 1.15, textAlign: 'left', overflowWrap: 'anywhere', maxWidth: '100%', fontSize: esRec ? 12 : 14 }}>{intTipoOk && <>{iconoTipo(x.tipo)}{' '}</>}{pl ? pl.name : x.plant_name}</span>
         </div>
         {esRec && (
           <div style={{ flex: 1, minWidth: 0 }}>
@@ -136,18 +145,18 @@ export default function IntercambiosView(props) {
       : <div style={{ width: size, height: size, borderRadius: 8, flexShrink: 0, border: '1px dashed #ccc', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: size * 0.45, color: '#bbb' }}>🌱</div>)
     return (
       <div key={idx} style={{ position: 'relative', display: 'flex', gap: 6, alignItems: 'center', marginBottom: 8, flexWrap: 'wrap' }}>
-        {pl ? miniatura(pl, 40) : (r.file ? <img src={URL.createObjectURL(r.file)} alt="" style={{ width: 40, height: 40, objectFit: 'cover', borderRadius: 8, flexShrink: 0, border: '1px solid #ddd' }} /> : null)}
+        {pl ? miniatura(pl, 36) : (r.file ? <img src={URL.createObjectURL(r.file)} alt="" style={{ width: 36, height: 36, objectFit: 'cover', borderRadius: 8, flexShrink: 0, border: '1px solid #ddd' }} /> : null)}
         <input placeholder={lado === 'entregados' ? 'Planta que entregas' : 'Planta que recibes'} value={r.name}
           onChange={e => setRow({ name: e.target.value })}
           onFocus={() => setIntFocus(clave)}
           onBlur={() => setTimeout(() => setIntFocus(f => (f === clave ? null : f)), 200)}
-          style={{ flex: '1 1 90px', minWidth: 0, boxSizing: 'border-box' }} />
+          style={{ flex: '1 1 70px', minWidth: 0, boxSizing: 'border-box' }} />
         <button type="button" aria-label="Elegir entre mis plantas" title="Elegir entre mis plantas"
           onClick={() => setIntPicker({ lado, idx, term: '' })}
-          style={{ width: 36, height: 36, minHeight: 0, padding: 0, fontSize: 18, borderRadius: 10, boxShadow: 'none', cursor: 'pointer' }}>📋</button>
+          style={{ width: 32, height: 36, minHeight: 0, padding: 0, fontSize: 18, borderRadius: 10, boxShadow: 'none', cursor: 'pointer' }}>📋</button>
         {intTipoOk && (
-          <button type="button" aria-label="Tipo" title={`Tipo: ${r.tipo || 'planta'} (toca para cambiar)`} onClick={() => setRow({ tipo: siguienteTipo(r.tipo || 'planta') })}
-            style={{ width: 36, height: 36, minHeight: 0, padding: 0, fontSize: 18, borderRadius: 10, boxShadow: 'none', cursor: 'pointer' }}>{iconoTipo(r.tipo || 'planta')}</button>
+          <button type="button" aria-label="Tipo" title={`Tipo: ${r.tipo || 'planta'} (toca para escoger)`} onClick={() => setTipoPicker({ lado, idx })}
+            style={{ width: 32, height: 36, minHeight: 0, padding: 0, fontSize: 18, borderRadius: 10, boxShadow: 'none', cursor: 'pointer' }}>{iconoTipo(r.tipo || 'planta')}</button>
         )}
         {lado === 'recibidos' && !pl && (
           <label title="Subir foto desde tu celular" style={{ height: 36, padding: '0 10px', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 4, fontSize: 13, fontWeight: 700, borderRadius: 10, border: '2px solid #aaa', cursor: 'pointer', background: '#fff', boxSizing: 'border-box' }}>
@@ -155,13 +164,13 @@ export default function IntercambiosView(props) {
             <input type="file" accept="image/*" style={{ display: 'none' }} onChange={e => { setRow({ file: e.target.files[0] || null }); e.target.value = '' }} />
           </label>
         )}
-        <input type="number" inputMode="numeric" min="1" value={r.qty} onChange={e => setRow({ qty: e.target.value })} style={{ width: 52, boxSizing: 'border-box' }} aria-label="Cantidad" />
+        <input type="number" inputMode="numeric" min="1" value={r.qty} onChange={e => setRow({ qty: e.target.value })} style={{ width: 46, boxSizing: 'border-box' }} aria-label="Cantidad" />
         {intConfOk && (
           <input type="checkbox" checked={!!r.ok} onChange={e => setRow({ ok: e.target.checked })} aria-label={lado === 'entregados' ? 'Ya entregada' : 'Ya recibida'}
-            title={lado === 'entregados' ? 'Marca cuando ya la entregaste' : 'Marca cuando ya la recibiste'} style={{ width: 24, height: 24, flexShrink: 0, accentColor: '#4a5d3a' }} />
+            title={lado === 'entregados' ? 'Marca cuando ya la entregaste' : 'Marca cuando ya la recibiste'} style={{ width: 22, height: 22, flexShrink: 0, accentColor: '#4a5d3a' }} />
         )}
         <button type="button" aria-label="Quitar fila" onClick={() => setIntForm(f => ({ ...f, [lado]: f[lado].filter((_, j) => j !== idx) }))}
-          style={{ width: 28, border: 'none', background: 'none', boxShadow: 'none', padding: 0, minHeight: 0, fontSize: 16, color: '#b03434', cursor: 'pointer' }}>✕</button>
+          style={{ width: 22, border: 'none', background: 'none', boxShadow: 'none', padding: 0, minHeight: 0, fontSize: 16, color: '#b03434', cursor: 'pointer' }}>✕</button>
         {sugerencias.length > 0 && (
           <div style={{ flex: '1 0 100%', background: '#fff', border: '1px solid #d8cfb8', borderRadius: 10, overflowY: 'auto', maxHeight: 280, boxShadow: '0 4px 12px rgba(0,0,0,0.12)' }}>
             {sugerencias.map(x => (
@@ -261,6 +270,25 @@ export default function IntercambiosView(props) {
             )
           })}
         </>
+      )}
+
+      {tipoPicker && createPortal(
+        <div onClick={() => setTipoPicker(null)} style={{ position: 'fixed', inset: 0, zIndex: 10001, background: 'rgba(0,0,0,0.5)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16 }}>
+          <div onClick={e => e.stopPropagation()} style={{ background: '#fbf3e6', borderRadius: 14, padding: 14, width: '100%', maxWidth: 280, display: 'flex', flexDirection: 'column', gap: 8 }}>
+            <strong style={{ color: '#4a3a2a' }}>¿Qué es?</strong>
+            {TIPOS.map(([k, icono, nombre]) => {
+              const actual = ((intForm[tipoPicker.lado] || [])[tipoPicker.idx] || {}).tipo || 'planta'
+              return (
+                <button key={k} type="button"
+                  onClick={() => { setIntForm(f => ({ ...f, [tipoPicker.lado]: f[tipoPicker.lado].map((q, j) => (j === tipoPicker.idx ? { ...q, tipo: k } : q)) })); setTipoPicker(null) }}
+                  style={{ display: 'flex', alignItems: 'center', gap: 10, justifyContent: 'flex-start', fontSize: 16, padding: '10px 12px', borderRadius: 10, cursor: 'pointer', fontWeight: actual === k ? 800 : 500, border: `2px solid ${actual === k ? '#4a5d3a' : '#d8cfb8'}` }}>
+                  <span style={{ fontSize: 24 }}>{icono}</span> {nombre}
+                </button>
+              )
+            })}
+          </div>
+        </div>,
+        document.body
       )}
 
       {intPicker && createPortal(
