@@ -36,6 +36,17 @@ export default function IntercambiosView(props) {
       </div>
     )
   }
+  const thI = { padding: '4px', fontSize: 11, fontWeight: 700, color: '#7a7060', textAlign: 'left', borderBottom: '2px solid #d8cfb8' }
+  const tdI = { padding: '6px 4px', borderBottom: '1px solid #eee', verticalAlign: 'middle', fontSize: 14 }
+  const fotoCelda = x => {
+    const url = (plantaDe(x) || {}).image_url
+    return url
+      ? <img src={url} alt="" loading="lazy" style={{ width: 48, height: 48, objectFit: 'cover', borderRadius: 8, border: '1px solid #ddd', display: 'block' }} />
+      : <div style={{ width: 48, height: 48, borderRadius: 8, border: '1px dashed #ccc', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 22, color: '#bbb' }}>🌱</div>
+  }
+  const checkCelda = (x, etiqueta) => (
+    <input type="checkbox" aria-label={etiqueta} checked={!!x.entregado} onChange={e => cambiarEntregaIntercambio(x, e.target.checked)} style={{ width: 24, height: 24, margin: 0 }} />
+  )
   const fechaDe = i => (i.fecha ? new Date(`${i.fecha}T12:00:00`).toLocaleDateString() : '')
   const filtrados = intercambios.filter(i => {
     const its = itemsDe(i)
@@ -185,27 +196,47 @@ export default function IntercambiosView(props) {
                   </div>
                   {i.nota && <p style={{ margin: '8px 0 0', fontSize: 13, color: '#5a5040' }}>📝 {i.nota}</p>}
                   <p className="attr-label" style={{ margin: '12px 0 4px' }}>📤 Lo que entregué</p>
-                  {ent.length === 0 ? <small style={{ color: '#7a7060' }}>— nada —</small> : ent.map(x => (
-                    <div key={x.id} style={{ padding: '5px 0', borderBottom: '1px solid #eee' }}>
-                      {filaNombre(x)}
-                      {casilla(x, x.entregado ? '✅ Entregada' : 'Entregada')}
-                    </div>
-                  ))}
+                  {ent.length === 0 ? <small style={{ color: '#7a7060' }}>— nada —</small> : (
+                    <table style={{ width: '100%', borderCollapse: 'collapse', tableLayout: 'fixed' }}>
+                      <colgroup><col style={{ width: 58 }} /><col /><col style={{ width: 74 }} /></colgroup>
+                      <thead><tr><th style={thI}>Foto</th><th style={thI}>Nombre</th><th style={{ ...thI, textAlign: 'center' }}>Entregada</th></tr></thead>
+                      <tbody>
+                        {ent.map(x => (
+                          <tr key={x.id} style={{ background: x.entregado ? '#EEF5E6' : 'transparent' }}>
+                            <td style={tdI}>{fotoCelda(x)}</td>
+                            <td style={{ ...tdI, wordBreak: 'break-word' }}>{x.plant_name}{Number(x.quantity) !== 1 && <small style={{ color: '#7a7060' }}> × {x.quantity}</small>}</td>
+                            <td style={{ ...tdI, textAlign: 'center' }}>{checkCelda(x, 'Entregada')}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  )}
                   <p className="attr-label" style={{ margin: '12px 0 4px' }}>📥 Lo que recibí</p>
-                  {rec.length === 0 ? <small style={{ color: '#7a7060' }}>— nada —</small> : rec.map(x => {
-                    const est = INT_ESTADOS[x.estado] || INT_ESTADOS.cuarentena
-                    return (
-                      <div key={x.id} style={{ padding: '6px 0', borderBottom: '1px solid #eee' }}>
-                        {filaNombre(x)}
-                        <div>{casilla(x, x.entregado ? '✅ Recibida' : 'Recibida')}</div>
-                        <select value={x.estado || 'cuarentena'} onChange={e => cambiarEstadoIntercambio(x, e.target.value)}
-                          style={{ marginTop: 4, width: '100%', boxSizing: 'border-box', background: est.bg, color: est.color, fontWeight: 700, border: `1px solid ${est.color}`, borderRadius: 8, padding: 6 }}>
-                          {Object.entries(INT_ESTADOS).map(([k, v]) => <option key={k} value={k}>{v.icon} {v.label}</option>)}
-                        </select>
-                        {x.estado_fecha && <small style={{ color: '#7a7060' }}>{est.corto} desde {new Date(x.estado_fecha).toLocaleDateString()}</small>}
-                      </div>
-                    )
-                  })}
+                  {rec.length === 0 ? <small style={{ color: '#7a7060' }}>— nada —</small> : (
+                    <table style={{ width: '100%', borderCollapse: 'collapse', tableLayout: 'fixed' }}>
+                      <colgroup><col style={{ width: 58 }} /><col /><col style={{ width: 64 }} /><col style={{ width: 118 }} /></colgroup>
+                      <thead><tr><th style={thI}>Foto</th><th style={thI}>Nombre</th><th style={{ ...thI, textAlign: 'center' }}>Recibida</th><th style={thI}>Estado</th></tr></thead>
+                      <tbody>
+                        {rec.map(x => {
+                          const est = INT_ESTADOS[x.estado] || INT_ESTADOS.cuarentena
+                          return (
+                            <tr key={x.id} style={{ background: x.entregado ? '#EEF5E6' : 'transparent' }}>
+                              <td style={tdI}>{fotoCelda(x)}</td>
+                              <td style={{ ...tdI, wordBreak: 'break-word' }}>{x.plant_name}{Number(x.quantity) !== 1 && <small style={{ color: '#7a7060' }}> × {x.quantity}</small>}</td>
+                              <td style={{ ...tdI, textAlign: 'center' }}>{checkCelda(x, 'Recibida')}</td>
+                              <td style={tdI}>
+                                <select value={x.estado || 'cuarentena'} onChange={e => cambiarEstadoIntercambio(x, e.target.value)}
+                                  style={{ width: '100%', boxSizing: 'border-box', background: est.bg, color: est.color, fontWeight: 700, fontSize: 12, border: `1px solid ${est.color}`, borderRadius: 8, padding: '5px 2px' }}>
+                                  {Object.entries(INT_ESTADOS).map(([k, v]) => <option key={k} value={k}>{v.icon} {v.corto || v.label}</option>)}
+                                </select>
+                                {x.estado_fecha && <small style={{ display: 'block', fontSize: 10, color: '#7a7060' }}>desde {new Date(x.estado_fecha).toLocaleDateString()}</small>}
+                              </td>
+                            </tr>
+                          )
+                        })}
+                      </tbody>
+                    </table>
+                  )}
                   <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 10 }}>
                     <button type="button" onClick={() => abrirEditarIntercambio(i)} style={{ background: '#fff', color: '#4a5d3a', border: '1px solid #4a5d3a' }}>✏️ Editar intercambio</button>
                     <button type="button" onClick={() => eliminarIntercambio(i)} style={{ background: '#fff', color: '#b03434', border: '1px solid #b03434' }}>🗑️ Eliminar intercambio</button>
