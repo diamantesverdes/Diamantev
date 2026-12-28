@@ -52,8 +52,8 @@ export default function IntercambiosView(props) {
     <div style={{ display: 'flex', alignItems: 'flex-end', gap: 6, fontSize: 11, color: '#7a7060', paddingBottom: 2, borderBottom: '1px solid #d8cfb8' }}>
       <span style={conEstado ? { width: COL_FOTO, textAlign: 'left', flexShrink: 0 } : { flex: 1, textAlign: 'left' }}>Planta</span>
       {conEstado && <span style={{ flex: 1, minWidth: 0 }}>Estado</span>}
-      <span style={{ width: 28, textAlign: 'center', flexShrink: 0 }}>Cant.</span>
-      {intConfOk && <span style={{ width: 46, textAlign: 'center', fontWeight: 700, flexShrink: 0 }}>{texto}</span>}
+      <span style={{ width: 26, textAlign: 'center', flexShrink: 0 }}>Cant.</span>
+      {intConfOk && <span style={{ width: 42, textAlign: 'center', fontWeight: 700, flexShrink: 0 }}>{texto}</span>}
       <span style={{ width: 24, flexShrink: 0 }} />
     </div>
   )
@@ -67,25 +67,25 @@ export default function IntercambiosView(props) {
     const alerta = enAlerta(x)
     return (
       <div key={x.id} style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '8px 0', borderBottom: '1px solid #eee' }}>
-        <div style={esRec ? { width: COL_FOTO, flexShrink: 0, display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: 3 } : { flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: 3 }}>
+        <div style={esRec ? { width: COL_FOTO, flexShrink: 0, display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: 3 } : { flex: 1, minWidth: 0, display: 'flex', flexDirection: 'row', alignItems: 'center', gap: 10 }}>
           {pl && pl.image_url
             ? <img src={pl.image_url} alt="" loading="lazy" style={{ width: 52, height: 52, objectFit: 'cover', borderRadius: 8, border: '1px solid #ddd' }} />
             : <div style={{ width: 52, height: 52, borderRadius: 8, border: '1px dashed #ccc', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#bbb' }}>🌱</div>}
-          <span style={{ fontSize: 12, lineHeight: 1.15, textAlign: 'left', overflowWrap: 'anywhere', maxWidth: '100%' }}>{pl ? pl.name : x.plant_name}</span>
+          <span style={{ lineHeight: 1.15, textAlign: 'left', overflowWrap: 'anywhere', maxWidth: '100%', fontSize: esRec ? 12 : 14 }}>{pl ? pl.name : x.plant_name}</span>
         </div>
         {esRec && (
           <div style={{ flex: 1, minWidth: 0 }}>
             <select value={x.estado || 'cuarentena'} onChange={e => cambiarEstadoIntercambio(x, e.target.value)}
-              style={{ width: '100%', boxSizing: 'border-box', background: est.bg, color: est.color, fontWeight: 700, fontSize: 11, border: `1px solid ${est.color}`, borderRadius: 8, padding: '6px 4px', appearance: 'none', WebkitAppearance: 'none', textOverflow: 'clip' }}>
+              style={{ width: '100%', boxSizing: 'border-box', background: est.bg, color: est.color, fontWeight: 700, fontSize: 10.5, border: `1px solid ${est.color}`, borderRadius: 8, padding: '6px 4px', appearance: 'none', WebkitAppearance: 'none', textOverflow: 'clip' }}>
               {Object.entries(INT_ESTADOS).map(([k, val]) => <option key={k} value={k}>{val.icon} {val.corto}</option>)}
             </select>
             {dias !== null && <small style={{ display: 'block', marginTop: 2, color: '#7a7060', fontSize: 11 }}>{textoDias(dias)}</small>}
             {alerta && <small style={{ display: 'block', color: '#b03434', fontWeight: 700, fontSize: 11 }}>⚠️ 3 meses en cuarentena</small>}
           </div>
         )}
-        <span style={{ width: 28, textAlign: 'center', flexShrink: 0 }}>×{x.quantity}</span>
+        <span style={{ width: 26, textAlign: 'center', flexShrink: 0 }}>×{x.quantity}</span>
         {intConfOk && (
-          <span style={{ width: 46, display: 'flex', justifyContent: 'center', flexShrink: 0 }}>
+          <span style={{ width: 42, display: 'flex', justifyContent: 'center', flexShrink: 0 }}>
             <input type="checkbox" checked={x.confirmado !== false} onChange={e => marcarItemIntercambio(x, e.target.checked)}
               aria-label={esRec ? 'Ya recibida' : 'Ya entregada'} title={esRec ? 'Ya la recibí' : 'Ya la entregué'} style={{ width: 24, height: 24, accentColor: '#4a5d3a' }} />
           </span>
