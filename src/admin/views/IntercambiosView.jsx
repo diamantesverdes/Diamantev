@@ -14,6 +14,10 @@ export default function IntercambiosView(props) {
 
   const term = normalizarBusqueda(intSearch.trim())
   const itemsDe = i => intercambioItems.filter(x => x.intercambio_id === i.id)
+  const DIAS_REVISAR = 90 // 3 meses en cuarentena → avisar para revisar
+  const diasEstado = x => (x.estado_fecha ? Math.max(0, Math.floor((Date.now() - new Date(x.estado_fecha).getTime()) / 86400000)) : null)
+  const revisar = x => x.direccion === 'recibido' && (x.estado || 'cuarentena') === 'cuarentena' && diasEstado(x) !== null && diasEstado(x) >= DIAS_REVISAR
+  const textoDias = d => (d === 0 ? 'hoy' : `${d} día${d === 1 ? '' : 's'}`)
   const cuenta = e => intercambioItems.filter(x => x.direccion === 'recibido' && x.estado === e).length
   const porEntregar = intercambioItems.filter(x => x.direccion === 'entregado' && !x.entregado).length
   const porRecibir = intercambioItems.filter(x => x.direccion === 'recibido' && !x.entregado).length
@@ -38,6 +42,17 @@ export default function IntercambiosView(props) {
   }
   const thI = { padding: '4px', fontSize: 11, fontWeight: 700, color: '#7a7060', textAlign: 'left', borderBottom: '2px solid #d8cfb8' }
   const tdI = { padding: '6px 4px', borderBottom: '1px solid #eee', verticalAlign: 'middle', fontSize: 14 }
+  const fotoNombre = x => {
+    const url = (plantaDe(x) || {}).image_url
+    return (
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+        {url
+          ? <img src={url} alt="" loading="lazy" style={{ width: 64, height: 64, objectFit: 'cover', borderRadius: 8, border: '1px solid #ddd', display: 'block' }} />
+          : <div style={{ width: 64, height: 64, borderRadius: 8, border: '1px dashed #ccc', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 26, color: '#bbb' }}>🌱</div>}
+        <span style={{ fontSize: 12.5, lineHeight: 1.2, fontWeight: 600, color: '#3b3b32' }}>{x.plant_name}{Number(x.quantity) !== 1 && <span style={{ fontWeight: 400, color: '#7a7060' }}> × {x.quantity}</span>}</span>
+      </div>
+    )
+  }
   const fotoCelda = x => {
     const url = (plantaDe(x) || {}).image_url
     return url
@@ -50,7 +65,8 @@ export default function IntercambiosView(props) {
   const fechaDe = i => (i.fecha ? new Date(`${i.fecha}T12:00:00`).toLocaleDateString() : '')
   const filtrados = intercambios.filter(i => {
     const its = itemsDe(i)
-    if (intEstadoFilter === 'por_entregar') { if (!its.some(x => x.direccion === 'entregado' && !x.entregado)) return false }
+    if (intEstadoFilter === 'revisar') { if (!its.some(revisar)) return false }
+    else if (intEstadoFilter === 'por_entregar') { if (!its.some(x => x.direccion === 'entregado' && !x.entregado)) return false }
     else if (intEstadoFilter === 'por_recibir') { if (!its.some(x => x.direccion === 'recibido' && !x.entregado)) return false }
     else if (intEstadoFilter !== 'all' && !its.some(x => x.direccion === 'recibido' && x.estado === intEstadoFilter)) return false
     if (!term) return true
@@ -172,6 +188,7 @@ export default function IntercambiosView(props) {
             {chip('all', 'Todos')}
             {chip('por_entregar', `📤 Por entregar (${porEntregar})`)}
             {chip('por_recibir', `📥 Por recibir (${porRecibir})`)}
+            {chip('revisar', `⚠️ Revisar (${intercambioItems.filter(revisar).length})`)}
             {chip('cuarentena', `🌱 En cuarentena (${cuenta('cuarentena')})`)}
             {chip('establecida', `✅ Establecidas (${cuenta('establecida')})`)}
             {chip('baja', `🥀 Bajas (${cuenta('baja')})`)}
@@ -192,19 +209,18 @@ export default function IntercambiosView(props) {
                 <div className="admin-item-info" style={{ width: '100%' }}>
                   <div className="card-title-row" onClick={() => toggleCard(key)} style={{ cursor: 'pointer' }}>
                     <strong>{abierto ? '▾' : '▸'} 🔄 {folioInt(i)} — {i.contacto || 'Sin nombre'}</strong>
-                    <div style={{ fontSize: 12, color: '#7a7060' }}>{fechaDe(i)} · {ent.length} entregada{ent.length === 1 ? '' : 's'} · {rec.length} recibida{rec.length === 1 ? '' : 's'}{resumen ? ` · ${resumen}` : ''}{(pendEnt || pendRec) ? ` · ⏳${pendEnt ? ` ${pendEnt} por entregar` : ''}${pendRec ? ` ${pendRec} por recibir` : ''}` : ''}</div>
+                    <div style={{ fontSize: 12, color: '#7a7060' }}>{fechaDe(i)} · {ent.length} entregada{ent.length === 1 ? '' : 's'} · {rec.length} recibida{rec.length === 1 ? '' : 's'}{resumen ? ` · ${resumen}` : ''}{rec.filter(revisar).length ? ` · ⚠️ ${rec.filter(revisar).length} para revisar` : ''}{(pendEnt || pendRec) ? ` · ⏳${pendEnt ? ` ${pendEnt} por entregar` : ''}${pendRec ? ` ${pendRec} por recibir` : ''}` : ''}</div>
                   </div>
                   {i.nota && <p style={{ margin: '8px 0 0', fontSize: 13, color: '#5a5040' }}>📝 {i.nota}</p>}
                   <p className="attr-label" style={{ margin: '12px 0 4px' }}>📤 Lo que entregué</p>
                   {ent.length === 0 ? <small style={{ color: '#7a7060' }}>— nada —</small> : (
                     <table style={{ width: '100%', borderCollapse: 'collapse', tableLayout: 'fixed' }}>
-                      <colgroup><col style={{ width: 58 }} /><col /><col style={{ width: 74 }} /></colgroup>
-                      <thead><tr><th style={thI}>Foto</th><th style={thI}>Nombre</th><th style={{ ...thI, textAlign: 'center' }}>Entregada</th></tr></thead>
+                      <colgroup><col /><col style={{ width: 84 }} /></colgroup>
+                      <thead><tr><th style={thI}>Planta</th><th style={{ ...thI, textAlign: 'center' }}>Entregada</th></tr></thead>
                       <tbody>
                         {ent.map(x => (
                           <tr key={x.id} style={{ background: x.entregado ? '#EEF5E6' : 'transparent' }}>
-                            <td style={tdI}>{fotoCelda(x)}</td>
-                            <td style={{ ...tdI, wordBreak: 'break-word' }}>{x.plant_name}{Number(x.quantity) !== 1 && <small style={{ color: '#7a7060' }}> × {x.quantity}</small>}</td>
+                            <td style={tdI}>{fotoNombre(x)}</td>
                             <td style={{ ...tdI, textAlign: 'center' }}>{checkCelda(x, 'Entregada')}</td>
                           </tr>
                         ))}
@@ -214,22 +230,26 @@ export default function IntercambiosView(props) {
                   <p className="attr-label" style={{ margin: '12px 0 4px' }}>📥 Lo que recibí</p>
                   {rec.length === 0 ? <small style={{ color: '#7a7060' }}>— nada —</small> : (
                     <table style={{ width: '100%', borderCollapse: 'collapse', tableLayout: 'fixed' }}>
-                      <colgroup><col style={{ width: 58 }} /><col /><col style={{ width: 64 }} /><col style={{ width: 118 }} /></colgroup>
-                      <thead><tr><th style={thI}>Foto</th><th style={thI}>Nombre</th><th style={{ ...thI, textAlign: 'center' }}>Recibida</th><th style={thI}>Estado</th></tr></thead>
+                      <colgroup><col style={{ width: 118 }} /><col style={{ width: 54 }} /><col /></colgroup>
+                      <thead><tr><th style={thI}>Planta</th><th style={{ ...thI, textAlign: 'center' }}>Visto</th><th style={thI}>Estado</th></tr></thead>
                       <tbody>
                         {rec.map(x => {
                           const est = INT_ESTADOS[x.estado] || INT_ESTADOS.cuarentena
+                          const dias = diasEstado(x)
+                          const enCuarentena = (x.estado || 'cuarentena') === 'cuarentena'
+                          const alerta = revisar(x)
                           return (
-                            <tr key={x.id} style={{ background: x.entregado ? '#EEF5E6' : 'transparent' }}>
-                              <td style={tdI}>{fotoCelda(x)}</td>
-                              <td style={{ ...tdI, wordBreak: 'break-word' }}>{x.plant_name}{Number(x.quantity) !== 1 && <small style={{ color: '#7a7060' }}> × {x.quantity}</small>}</td>
+                            <tr key={x.id} style={{ background: alerta ? '#FDECEA' : (x.entregado ? '#EEF5E6' : 'transparent') }}>
+                              <td style={tdI}>{fotoNombre(x)}</td>
                               <td style={{ ...tdI, textAlign: 'center' }}>{checkCelda(x, 'Recibida')}</td>
                               <td style={tdI}>
                                 <select value={x.estado || 'cuarentena'} onChange={e => cambiarEstadoIntercambio(x, e.target.value)}
                                   style={{ width: '100%', boxSizing: 'border-box', background: est.bg, color: est.color, fontWeight: 700, fontSize: 12, border: `1px solid ${est.color}`, borderRadius: 8, padding: '5px 2px' }}>
                                   {Object.entries(INT_ESTADOS).map(([k, v]) => <option key={k} value={k}>{v.icon} {v.corto || v.label}</option>)}
                                 </select>
-                                {x.estado_fecha && <small style={{ display: 'block', fontSize: 10, color: '#7a7060' }}>desde {new Date(x.estado_fecha).toLocaleDateString()}</small>}
+                                {dias !== null && (enCuarentena
+                                  ? <small style={{ display: 'block', marginTop: 2, fontSize: 12, fontWeight: 700, color: alerta ? '#b03434' : '#7a7060' }}>{alerta ? '⚠️ ' : '⏱ '}{textoDias(dias)}{alerta ? ' · revisar si ya sale de cuarentena' : ''}</small>
+                                  : <small style={{ display: 'block', marginTop: 2, fontSize: 11, color: '#7a7060' }}>desde {new Date(x.estado_fecha).toLocaleDateString()}</small>)}
                               </td>
                             </tr>
                           )
