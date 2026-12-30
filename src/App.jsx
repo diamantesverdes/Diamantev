@@ -97,12 +97,10 @@ function AppInner() {
     setSyncing(true)
     await processQueue({
       order: async (payload) => {
-        const { data: lote, error } = await supabase
-          .from('venta_lotes')
-          .insert({ cliente: `${payload.customer_name} (${payload.customer_phone})` })
-          .select()
-          .single()
-        if (error) throw error
+        // La venta se crea con una función segura de Supabase: el cliente puede crear su pedido pero no leer los de otros
+        const { data: loteData, error } = await supabase.rpc('crear_pedido_tienda', { p_cliente: `${payload.customer_name} (${payload.customer_phone})` })
+        const lote = Array.isArray(loteData) ? loteData[0] : loteData
+        if (error || !lote) throw error || new Error('No se creó la venta')
         const items = payload.items.map(i => ({
           plant_id: i.isSeed ? null : i.id, seed_batch_id: i.isSeed ? i.seedBatchId : null, plant_name: i.name, quantity: i.quantity,
           motivo: 'Venta manual (con precio)', unit_price: i.price, lote_id: lote.id, status: 'pedido',
@@ -396,11 +394,10 @@ function AppInner() {
       return
     }
 
-    const { data: lote, error } = await supabase
-      .from('venta_lotes')
-      .insert({ cliente: `${customerName} (${customerPhone})` })
-      .select()
-      .single()
+    // La venta se crea con una función segura de Supabase (crear_pedido_tienda): el cliente puede crear su pedido, pero no leer los de otros
+    const { data: loteData, error: errorLote } = await supabase.rpc('crear_pedido_tienda', { p_cliente: `${customerName} (${customerPhone})` })
+    const lote = Array.isArray(loteData) ? loteData[0] : loteData
+    const error = errorLote || (lote ? null : { message: 'No se creó la venta' })
     if (error) {
       console.error('No se pudo registrar la venta (venta_lotes):', error)
       // Para que el pedido no se pierda: se ofrece enviarlo directo por WhatsApp aunque no quedó registrado en el sistema.
