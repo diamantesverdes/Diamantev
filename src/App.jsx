@@ -53,7 +53,7 @@ function AppInner() {
   const [categories, setCategories] = useState([])
   const [selectedCategory, setSelectedCategory] = useState(null)       // usado en la vista 'plants'
   const [selectedCategoryIds, setSelectedCategoryIds] = useState([])   // usado en la vista 'all' (multi-selección)
-  const [stockFilter, setStockFilter] = useState('all') // 'all' | 'available' | 'sale'
+  const [stockFilter, setStockFilter] = useState('available') // 'all' | 'available' | 'sale'
   const [colorFilter, setColorFilter] = useState('all') // 'all' | nombre de color
   const [cart, setCart] = useState([])
   const [showCart, setShowCart] = useState(false)
@@ -200,7 +200,7 @@ function AppInner() {
   function openCategory(cat) {
     setSelectedCategory(cat)
     setColorFilter('all')
-    setStockFilter('all')
+    setStockFilter('available') // el cliente ve primero lo que puede comprar; con "Todas" ve también lo agotado
     setSearchQuery('')
     setSearchOpen(false)
     setMenuOpen(false)
@@ -665,7 +665,7 @@ function AppInner() {
             <p className="status-msg">Cargando...</p>
           ) : (
             <>
-              <button type="button" className="ver-catalogo-link" onClick={() => openAllVarieties('all')}>🌿 Ver el catálogo</button>
+              <button type="button" className="ver-catalogo-link" onClick={() => openAllVarieties('available')}>🌿 Ver el catálogo</button>
 
               {newPlants.length > 0 && (
                 <>
@@ -733,7 +733,7 @@ function AppInner() {
                 >
                   Todas las categorías
                 </button>
-                {categories.map(cat => (
+                {categories.filter(cat => categoriasConVenta.includes(cat) || selectedCategoryIds.includes(cat.id)).map(cat => (
                   <button
                     type="button"
                     key={cat.id}
@@ -756,7 +756,12 @@ function AppInner() {
           {renderColorFilter(baseAllPlants)}
 
           {filteredAllPlants.length === 0 ? (
-            <p className="status-msg">No hay plantas con esos filtros.</p>
+            <>
+              <p className="status-msg">No hay plantas con esos filtros.</p>
+              <p style={{ textAlign: 'center' }}>
+                <button type="button" className="back-btn" onClick={() => { setSelectedCategoryIds([]); setStockFilter('all'); setColorFilter('all') }}>Ver todas las plantas</button>
+              </p>
+            </>
           ) : (
             <div className="grid">{filteredAllPlants.map(renderPlantCard)}</div>
           )}
