@@ -399,7 +399,14 @@ function AppInner() {
       .select()
       .single()
     if (error) {
-      alert('Hubo un error al registrar la venta. Intenta de nuevo.')
+      console.error('No se pudo registrar la venta (venta_lotes):', error)
+      // Para que el pedido no se pierda: se ofrece enviarlo directo por WhatsApp aunque no quedó registrado en el sistema.
+      const detalle = error.message || error.code || 'sin detalle'
+      const lineasWa = cart.map(i => `- ${i.name} x${i.quantity} ($${(i.price * i.quantity).toFixed(2)})`).join('%0A')
+      const mensajeWa = `Hola, quise hacer un pedido en Diamantev pero la tienda dio error:%0A%0A${lineasWa}%0A%0ATotal: $${total.toFixed(2)}%0ANombre: ${customerName}%0ATeléfono: ${customerPhone}`
+      if (confirm(`No se pudo registrar el pedido en el sistema.\n(${detalle})\n\n¿Quieres enviarlo directo por WhatsApp para que lo atendamos?`)) {
+        window.open(`https://wa.me/${WHATSAPP_NUMBER}?text=${mensajeWa}`, '_blank')
+      }
       setSending(false)
       return
     }
