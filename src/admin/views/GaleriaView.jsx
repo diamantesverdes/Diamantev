@@ -1227,6 +1227,16 @@ export default function GaleriaView(props) {
                           {x.name}
                         </button>
                         <span style={{ fontSize: 14, flexShrink: 0, ...(faltaTipo(x) ? rojo : {}) }}>{faltaTipo(x) ? '❓' : emojiTipo}</span>
+                        {(() => {
+                          // Lo que el cliente ve como stock: el "disponible" (en semillas, el stock del lote)
+                          const dispCliente = x.isSeed ? (Number(x.stock) || 0) : (x.stock_disponible != null ? Number(x.stock_disponible) || 0 : Number(x.stock) || 0)
+                          const minV = !x.isSeed ? Math.max(1, Number(x.venta_minima) || 1) : 1
+                          const color = dispCliente <= 0 ? '#b03434' : (dispCliente < minV ? '#b86e00' : '#4a5d3a')
+                          return (
+                            <span title={`Disponible para el cliente: ${dispCliente}${dispCliente > 0 && dispCliente < minV ? ` (menos de la venta mínima de ${minV})` : ''}`}
+                              style={{ fontSize: 12, fontWeight: 700, flexShrink: 0, minWidth: 34, textAlign: 'right', color }}>📦{dispCliente}</span>
+                          )
+                        })()}
                         <span style={{ fontSize: 13, flexShrink: 0, minWidth: 38, textAlign: 'right', ...(faltaPrecio(x) ? rojo : {}) }}>
                           {faltaPrecio(x) ? '$?' : `$${Number(x.price)}`}
                         </span>
