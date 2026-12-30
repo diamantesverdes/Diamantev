@@ -1160,12 +1160,31 @@ export default function GaleriaView(props) {
         const enTiendaAhora = () => new Set(labelItemsList().filter(x => x.marcado_cliente && !x.coming_soon).map(x => x.id))
         const cancelarCambios = () => { setModeSets(prev => ({ ...prev, tienda: enTiendaAhora() })); setStoreModalOpen(false) }
         const marcarVisibles = valor => setModeSets(prev => { const n = new Set(prev.tienda); listaVisible.forEach(x => { if (valor) n.add(x.id); else n.delete(x.id) }); return { ...prev, tienda: n } })
-        const aceptar = () => {
-          if (quedan === 0 && !window.confirm('La tienda quedará vacía: el cliente no verá ninguna planta. ¿Continuar?')) return
-          if (faltanDatos > 0 && !window.confirm(`${faltanDatos} planta(s) quedarán en la tienda sin precio o sin tipo (el cliente las vería incompletas). ¿Continuar de todos modos?`)) return
+        // Aplica los cambios de la lista a la tienda. Devuelve false si se cancela.
+        const aplicarCambios = () => {
+          if (quedan === 0 && !window.confirm('La tienda quedará vacía: el cliente no verá ninguna planta. ¿Continuar?')) return false
+          if (faltanDatos > 0 && !window.confirm(`${faltanDatos} planta(s) quedarán en la tienda sin precio o sin tipo (el cliente las vería incompletas). ¿Continuar de todos modos?`)) return false
           if (entran.length) markSelectedClienteAll(new Set(entran.map(x => x.id)), true)
           if (salen.length) markSelectedClienteAll(new Set(salen.map(x => x.id)), false)
           setModeSets(prev => ({ ...prev, tienda: new Set() }))
+          return true
+        }
+        // 1) Solo aceptar los cambios (no comparte nada)
+        const aceptar = () => {
+          if (!aplicarCambios()) return
+          setStoreModalOpen(false)
+          setActionMode(null)
+        }
+        // 2) y 3) Copiar o compartir el link. Si hay cambios sin aceptar, se pregunta antes: el link muestra la tienda ya guardada.
+        const hayCambios = entran.length > 0 || salen.length > 0
+        const conLinkActualizado = () => {
+          if (!hayCambios) return true
+          if (!window.confirm('Hay cambios sin aceptar: el link mostraría la tienda como está hoy. ¿Aceptarlos primero?')) return false
+          return aplicarCambios()
+        }
+        const copiarLink = () => { if (conLinkActualizado()) copySharedLink() }
+        const compartirLink = () => {
+          if (!conLinkActualizado()) return
           setStoreModalOpen(false)
           setActionMode(null)
           sendStoreLink()
@@ -1317,9 +1336,12 @@ export default function GaleriaView(props) {
                 </p>
                 <div style={{ display: 'flex', gap: 8 }}>
                   <button type="button" onClick={cancelarCambios} style={{ flex: '0 0 auto' }}>Cancelar cambios</button>
-                  <button type="button" className="save-note-btn-inline" onClick={aceptar} style={{ flex: 1 }}>✅ Aceptar y generar link</button>
+                  <button type="button" className="save-note-btn-inline" onClick={aceptar} style={{ flex: 1 }}>✅ Aceptar cambios</button>
                 </div>
-                <button type="button" onClick={copySharedLink} style={{ ...chico, width: '100%', marginTop: 6 }}>📋 Solo copiar el link</button>
+                <div style={{ display: 'flex', gap: 8, marginTop: 6 }}>
+                  <button type="button" onClick={copiarLink} style={{ ...chico, flex: 1, padding: '10px 8px', fontSize: 14 }}>📋 Copiar el link</button>
+                  <button type="button" onClick={compartirLink} style={{ ...chico, flex: 1, padding: '10px 8px', fontSize: 14 }}>📤 Compartir el link</button>
+                </div>
                 <p style={{ margin: '10px 2px 4px', fontSize: 12.5, color: '#5a5040', fontWeight: 600 }}>Enviar a un cliente nuevo (cada uno va en un mensaje aparte):</p>
                 <div style={{ display: 'flex', gap: 6 }}>
                   <button type="button" onClick={() => compartirParaCliente('presentacion')} style={{ ...chico, flex: 1, whiteSpace: 'normal' }}>👋 Presentación</button>
