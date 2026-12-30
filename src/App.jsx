@@ -259,6 +259,9 @@ function AppInner() {
 
   const isSearching = searchQuery.trim().length > 0
 
+  // Categorías que tienen algo para vender ahora (al menos una planta que el cliente pueda comprar). Las vacías o agotadas no se muestran.
+  const categoriasConVenta = categories.filter(cat => plants.some(p => p.category_id === cat.id && p.stock > 0 && p.stock >= minimo(p)))
+
   // Plantas para la vista "Comprar todas las variedades"
   const baseAllPlants = plants
     .filter(p => selectedCategoryIds.length === 0 || selectedCategoryIds.includes(p.category_id))
@@ -592,8 +595,8 @@ function AppInner() {
                 <button className="menu-item" onClick={() => openAllVarieties('all')}>🌿 Comprar todas las variedades</button>
                 <button className="menu-item" onClick={() => openAllVarieties('available')}>✅ Solo disponibles</button>
                 <button className="menu-item" onClick={openCategoriesGrid}>📂 Comprar por categoría</button>
-                {categories.map(cat => (
-                  <button key={cat.id} className="menu-item" onClick={() => openCategory(cat)}>
+                {categoriasConVenta.map(cat => (
+                  <button key={cat.id} className="menu-item" onClick={() => openCategory(cat)} style={{ paddingLeft: 40 }}>
                     {cat.emoji || '🌿'} {cat.name}
                   </button>
                 ))}
@@ -766,7 +769,7 @@ function AppInner() {
             <span className="section-script">Comprar por categoría</span>
           </div>
           <div className="shop-category-grid">
-            {categories.map(cat => (
+            {categoriasConVenta.map(cat => (
               <div key={cat.id} className="shop-cat-card" onClick={() => openCategory(cat)}>
                 <div className="shop-cat-circle">
                   {cat.image_url ? <img src={cat.image_url} alt={cat.name} /> : <span>{cat.emoji || '🌿'}</span>}
