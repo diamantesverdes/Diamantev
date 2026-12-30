@@ -356,9 +356,9 @@ function AppInner() {
 
   function sendFavorites() {
     if (favorites.length === 0) return
-    const lines = favorites.map(f => `- ${f.name}`).join('%0A')
-    const message = `Hola, me interesan estas plantas de Diamantev:%0A%0A${lines}`
-    window.open(`https://wa.me/${WHATSAPP_NUMBER}?text=${message}`, '_blank')
+    const lines = favorites.map(f => `- ${f.name}`).join('\n')
+    const message = `Hola, me interesan estas plantas de Diamantev:\n\n${lines}`
+    window.open(`https://wa.me/${WHATSAPP_NUMBER}?text=${encodeURIComponent(message)}`, '_blank')
   }
 
   const total = cart.reduce((sum, i) => sum + i.price * i.quantity, 0)
@@ -402,8 +402,8 @@ function AppInner() {
       console.error('No se pudo registrar la venta (venta_lotes):', error)
       // Para que el pedido no se pierda: se ofrece enviarlo directo por WhatsApp aunque no quedó registrado en el sistema.
       const detalle = error.message || error.code || 'sin detalle'
-      const lineasWa = cart.map(i => `- ${i.name} x${i.quantity} ($${(i.price * i.quantity).toFixed(2)})`).join('%0A')
-      const mensajeWa = `Hola, quise hacer un pedido en Diamantev pero la tienda dio error:%0A%0A${lineasWa}%0A%0ATotal: $${total.toFixed(2)}%0ANombre: ${customerName}%0ATeléfono: ${customerPhone}`
+      const lineasWa = cart.map(i => `- ${i.name} x${i.quantity} ($${(i.price * i.quantity).toFixed(2)})`).join('\n')
+      const mensajeWa = encodeURIComponent(`Hola, quise hacer un pedido en Diamantev pero la tienda dio error:\n\n${lineasWa}\n\nTotal: $${total.toFixed(2)}\nNombre: ${customerName}\nTeléfono: ${customerPhone}`)
       if (confirm(`No se pudo registrar el pedido en el sistema.\n(${detalle})\n\n¿Quieres enviarlo directo por WhatsApp para que lo atendamos?`)) {
         window.open(`https://wa.me/${WHATSAPP_NUMBER}?text=${mensajeWa}`, '_blank')
       }
@@ -429,10 +429,10 @@ function AppInner() {
       }
       await supabase.rpc('descontar_stock_planta', { p_id: String(item.id), p_qty: item.quantity })
     }
-    const lines = cart.map(i => `- ${i.name}${presentacionLabel(i) ? ' [' + presentacionLabel(i).replace(/^\S+\s/, '') + ']' : ''} x${i.quantity} ($${(i.price * i.quantity).toFixed(2)})`).join('%0A')
-    const message = `Hola, quiero confirmar mi compra en 
-  Diamantev (Venta #${lote.numero}):%0A%0A${lines}%0A%0ATotal: $${total.toFixed(2)}%0ANombre: ${customerName}%0ATeléfono: ${customerPhone}`
-    window.open(`https://wa.me/${WHATSAPP_NUMBER}?text=${message}`, '_blank')
+    const lines = cart.map(i => `- ${i.name}${presentacionLabel(i) ? ' [' + presentacionLabel(i).replace(/^\S+\s/, '') + ']' : ''} x${i.quantity} ($${(i.price * i.quantity).toFixed(2)})`).join('\n')
+    // Todo el mensaje se codifica: el "#" de "Venta #5" cortaba el texto en WhatsApp (todo lo que iba después se perdía)
+    const message = `Hola, quiero confirmar mi compra en Diamantev (Venta #${lote.numero}):\n\n${lines}\n\nTotal: $${total.toFixed(2)}\nNombre: ${customerName}\nTeléfono: ${customerPhone}`
+    window.open(`https://wa.me/${WHATSAPP_NUMBER}?text=${encodeURIComponent(message)}`, '_blank')
     setCart([])
     setCustomerName('')
     setCustomerPhone('')
@@ -856,14 +856,17 @@ function AppInner() {
             ) : (
               <>
                 {cart.map(item => (
-                  <div key={item.id} className="cart-item">
-                    <span>{item.name}{minimo(item) > 1 && <small className="venta-minima" style={{ display: 'block' }}>Se vende de {minimo(item)} en {minimo(item)} (si bajas de {minimo(item)} se quita)</small>}</span>
-                    <div className="qty-controls">
+                  <div key={item.id} className="cart-item" style={{ display: 'grid', gridTemplateColumns: '52px minmax(0, 1fr) 96px 54px', alignItems: 'center', gap: 8 }}>
+                    {item.image_url
+                      ? <img src={item.image_url} alt="" loading="lazy" style={{ width: 52, height: 52, objectFit: 'cover', borderRadius: 8 }} />
+                      : <div style={{ width: 52, height: 52, borderRadius: 8, border: '1px dashed #c9bfa5', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>🌱</div>}
+                    <span style={{ overflowWrap: 'anywhere', lineHeight: 1.2 }}>{item.name}{minimo(item) > 1 && <small className="venta-minima" style={{ display: 'block' }}>Se vende de {minimo(item)} en {minimo(item)} (si bajas de {minimo(item)} se quita)</small>}</span>
+                    <div className="qty-controls" style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6 }}>
                       <button onClick={() => changeQty(item.id, -1)}>-</button>
-                      <span>{item.quantity}</span>
+                      <span style={{ minWidth: 18, textAlign: 'center' }}>{item.quantity}</span>
                       <button onClick={() => changeQty(item.id, 1)} disabled={item.quantity + minimo(item) > item.stock}>+</button>
                     </div>
-                    <span>${(item.price * item.quantity).toFixed(2)}</span>
+                    <span style={{ textAlign: 'right' }}>${(item.price * item.quantity).toFixed(2)}</span>
                   </div>
                 ))}
                 <p className="cart-total">Total: ${total.toFixed(2)}</p>
